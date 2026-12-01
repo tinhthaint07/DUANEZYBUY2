@@ -285,3 +285,9 @@
   };
   addEventListener('mouseover', pre, { passive: true }); addEventListener('touchstart', pre, { passive: true });
 })();
+document.querySelectorAll('.category-scroll').forEach(nav => {
+  nav.addEventListener('wheel', function (e) {
+    e.preventDefault();
+    nav.scrollLeft += e.deltaY;
+  }, { passive: false });
+});
