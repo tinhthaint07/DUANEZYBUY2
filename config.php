@@ -328,18 +328,3 @@ function pic($p) {
     $icon = e($p['icon'] ?? '📦');
     return '<span class="no-photo" role="img" aria-label="Chưa có ảnh riêng cho ' . $name . '">' . $icon . '<small>Ảnh đang cập nhật</small></span>';
 }
-
-// Lưu ảnh (thu nhỏ tối đa 640px, nén JPG) và trả về đường dẫn
-function save_photo($data, $id) {
-    if (!$data || !@getimagesizefromstring($data) || strlen($data) > 8e6) return null;
-    @mkdir(__DIR__ . '/assets/img', 0777, true);
-    $f = "assets/img/$id.jpg";
-    if (function_exists('imagecreatefromstring') && ($im = @imagecreatefromstring($data))) {
-        if (imagesx($im) > 640) $im = imagescale($im, 640);
-        $bg = imagecreatetruecolor(imagesx($im), imagesy($im));
-        imagefill($bg, 0, 0, 0xFFFFFF);
-        imagecopy($bg, $im, 0, 0, 0, 0, imagesx($im), imagesy($im));
-        imagejpeg($bg, __DIR__ . "/$f", 82);
-    } else file_put_contents(__DIR__ . "/$f", $data);
-    return $f;
-}
