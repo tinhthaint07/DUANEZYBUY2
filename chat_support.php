@@ -5,84 +5,200 @@ header('Content-Type: application/json; charset=UTF-8');
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     http_response_code(405);
-    echo json_encode(['ok' => false, 'message' => 'Phương thức không hợp lệ.'], JSON_UNESCAPED_UNICODE);
+    echo json_encode(['ok' => false, 'reply' => 'Vui lòng gửi câu hỏi bằng phương thức chat.', 'links' => []], JSON_UNESCAPED_UNICODE);
     exit;
 }
 
 $raw = file_get_contents('php://input');
 $payload = json_decode($raw, true);
-if (!is_array($payload)) {
-    $payload = $_POST;
-}
+if (!is_array($payload)) $payload = $_POST;
 
 $message = trim((string)($payload['message'] ?? ''));
 if ($message === '') {
-    http_response_code(400);
-    echo json_encode(['ok' => false, 'message' => 'Vui lòng nhập nội dung cần hỗ trợ.'], JSON_UNESCAPED_UNICODE);
+    echo json_encode(['ok' => false, 'reply' => 'Bạn hãy nhập câu hỏi mà bạn muốn hỗ trợ.', 'links' => []], JSON_UNESCAPED_UNICODE);
     exit;
 }
-if (mb_strlen($message) > 500) {
-    http_response_code(400);
-    echo json_encode(['ok' => false, 'message' => 'Tin nhắn không được vượt quá 500 ký tự.'], JSON_UNESCAPED_UNICODE);
+if (mb_strlen($message, 'UTF-8') > 500) {
+    echo json_encode(['ok' => false, 'reply' => 'Câu hỏi hơi dài. Bạn vui lòng rút gọn còn dưới 500 ký tự nhé.', 'links' => []], JSON_UNESCAPED_UNICODE);
     exit;
 }
 
-$text = mb_strtolower(trim(preg_replace('/\s+/u', ' ', $message)), 'UTF-8');
+function chat_normalize($text) {
+    $text = mb_strtolower(trim($text), 'UTF-8');
+    $text = preg_replace('/[^\p{L}\p{N}\s]+/u', ' ', $text);
+    $map = [
+        'à'=>'a','á'=>'a','ả'=>'a','ã'=>'a','ạ'=>'a','ă'=>'a','ằ'=>'a','ắ'=>'a','ẳ'=>'a','ẵ'=>'a','ặ'=>'a',
+        'â'=>'a','ầ'=>'a','ấ'=>'a','ẩ'=>'a','ẫ'=>'a','ậ'=>'a','đ'=>'d','è'=>'e','é'=>'e','ẻ'=>'e','ẽ'=>'e','ẹ'=>'e',
+        'ê'=>'e','ề'=>'e','ế'=>'e','ể'=>'e','ễ'=>'e','ệ'=>'e','ì'=>'i','í'=>'i','ỉ'=>'i','ĩ'=>'i','ị'=>'i',
+        'ò'=>'o','ó'=>'o','ỏ'=>'o','õ'=>'o','ọ'=>'o','ô'=>'o','ồ'=>'o','ố'=>'o','ổ'=>'o','ỗ'=>'o','ộ'=>'o',
+        'ơ'=>'o','ờ'=>'o','ớ'=>'o','ở'=>'o','ỡ'=>'o','ợ'=>'o','ù'=>'u','ú'=>'u','ủ'=>'u','ũ'=>'u','ụ'=>'u',
+        'ư'=>'u','ừ'=>'u','ứ'=>'u','ử'=>'u','ữ'=>'u','ự'=>'u','ỳ'=>'y','ý'=>'y','ỷ'=>'y','ỹ'=>'y','ỵ'=>'y'
+    ];
+    $text = strtr($text, $map);
+    return trim(preg_replace('/\s+/u', ' ', $text));
+}
+
+function chat_page_link($label, $url) {
+    return ['label' => $label, 'url' => $url];
+}
+
+function chat_product_links($db, $sql, $params = [], $limit = 4) {
+    $sql .= ' LIMIT ' . max(1, min(10, (int)$limit));
+    $st = $db->prepare($sql);
+    $st->execute($params);
+    $links = [];
+    foreach ($st->fetchAll() as $p) {
+        $links[] = chat_page_link(
+            $p['name'] . ' — ' . number_format((int)$p['price'], 0, ',', '.') . ' ₫',
+            'product.php?id=' . (int)$p['id']
+        );
+    }
+    return $links;
+}
+
+$text = chat_normalize($message);
 $reply = '';
 $links = [];
+$suggestions = [];
+$_SESSION['chat_history'] = $_SESSION['chat_history'] ?? [];
 
-$productMatch = [];
-if (preg_match('/(?:tìm|mua|kiếm|xem|có)\s*(.+)/u', $text, $productMatch)) {
-    $query = trim(preg_replace('/\b(sản phẩm|giúp tôi|cho tôi|giá|của)\b/u', '', $productMatch[1]));
-    if ($query !== '' && mb_strlen($query) >= 2) {
-        $stmt = $db->prepare('SELECT id, name, price FROM products WHERE name LIKE ? OR category LIKE ? ORDER BY sold DESC LIMIT 3');
-        $search = '%' . $query . '%';
-        $stmt->execute([$search, $search]);
-        $found = $stmt->fetchAll();
-        if ($found) {
-            $reply = 'Tôi tìm thấy những sản phẩm phù hợp:';
-            foreach ($found as $item) {
-                $links[] = [
-                    'label' => $item['name'] . ' — ' . number_format((int)$item['price'], 0, ',', '.') . ' ₫',
-                    'url' => 'product.php?id=' . (int)$item['id'],
-                ];
+// Xác định câu hỏi đơn giản và nhận diện viết tắt/viết không dấu.
+if (preg_match('/^(xin )?chao|^(hi|hello|hey|alo|help)\b|tro giup|ho tro|toi can ho tro/u', $text)) {
+    $reply = 'Chào bạn! Mình là trợ lý EzyBuy. Bạn có thể hỏi mình về tìm sản phẩm, giá, danh mục, giỏ hàng, đặt hàng, thanh toán, giao hàng, đổi trả hoặc trạng thái đơn hàng.';
+    $links[] = chat_page_link('Xem tất cả sản phẩm', 'index.php?all=1');
+} elseif (preg_match('/cam on|thanks|thank you|good job|hay qua/u', $text)) {
+    $reply = 'Rất vui được hỗ trợ bạn! Nếu cần tìm hoặc đặt sản phẩm khác, cứ nhắn cho mình nhé.';
+} elseif (preg_match('/ten ban|ban la ai|day la ai|bot|tro ly/u', $text)) {
+    $reply = 'Mình là trợ lý chat của EzyBuy, hỗ trợ tìm sản phẩm và hướng dẫn mua hàng trực tiếp trên website.';
+} elseif (preg_match('/gio cuoi|tam biet|bye|goodbye|hen gap/u', $text)) {
+    $reply = 'Cảm ơn bạn đã ghé EzyBuy. Chúc bạn mua sắm vui vẻ!';
+} elseif (preg_match('/thoi gian giao|bao lau|may ngay|ship|van chuyen|giao hang|phi ship|phi giao/u', $text)) {
+    $reply = 'Đơn hàng thường được giao trong 2–5 ngày làm việc, tùy khu vực và thời điểm đặt hàng. Phí giao hàng được thông báo khi xác nhận đơn. Nếu địa chỉ xa hoặc có biến động thời tiết, thời gian có thể dài hơn.';
+    $links[] = chat_page_link('Xem giỏ hàng', 'cart.php');
+} elseif (preg_match('/thanh toan|tra tien|cod|ngan hang|chuyen khoan|vi dien tu|momo|zalopay|vnpay|the tin dung/u', $text)) {
+    $reply = 'EzyBuy hỗ trợ COD (thanh toán khi nhận hàng), chuyển khoản ngân hàng và ví điện tử. Khi đặt hàng, bạn chọn phương thức phù hợp; đơn qua ví/ngân hàng sẽ ở trạng thái chờ xác nhận thanh toán.';
+    $links[] = chat_page_link('Đi tới giỏ hàng', 'cart.php');
+} elseif (preg_match('/doi tra|doi san pham|tra hang|hoan tien|hoan hang|bao hanh|nhan hang khong dung/u', $text)) {
+    $reply = 'Với sản phẩm còn nguyên tem, chưa qua sử dụng và lỗi từ nhà sản xuất, bạn có thể yêu cầu đổi/trả trong 7 ngày kể từ khi nhận hàng. Vui lòng giữ hóa đơn và liên hệ ngay để được hỗ trợ.';
+} elseif (preg_match('/giam gia|khuyen mai|uu dai|deal|sale|re duoc|gia re/u', $text)) {
+    $links = chat_product_links($db, 'SELECT id,name,price FROM products WHERE old_price > 0 ORDER BY (old_price-price)*100.0/old_price DESC');
+    $reply = 'Các sản phẩm đang có mức giảm giá tốt nhất:';
+} elseif (preg_match('/ban chay|hot|noi bat|pho bien|top san pham|dat nhat|mua nhieu/u', $text)) {
+    $links = chat_product_links($db, 'SELECT id,name,price FROM products ORDER BY sold DESC');
+    $reply = 'Đây là những sản phẩm được mua nhiều nhất:';
+} elseif (preg_match('/hang moi|san pham moi|vua ve|moi ve/u', $text)) {
+    $links = chat_product_links($db, 'SELECT id,name,price FROM products ORDER BY id DESC');
+    $reply = 'Các sản phẩm vừa được cập nhật mới nhất:';
+} elseif (preg_match('/dat hang|mua hang|how to buy|huong dan mua|cach mua|thanh toan don/u', $text)) {
+    $reply = 'Quy trình mua hàng: chọn sản phẩm → nhấn Thêm vào giỏ → mở Giỏ hàng và kiểm tra số lượng → Tiến hành đặt hàng → nhập người nhận, địa chỉ, số điện thoại và chọn COD/ngân hàng/ví điện tử.';
+    $links[] = chat_page_link('Mở giỏ hàng', 'cart.php');
+    $links[] = chat_page_link('Bắt đầu mua sắm', 'index.php?all=1');
+} elseif (preg_match('/gio hang|them vao gio|bo gio|xoa san pham|so luong/u', $text)) {
+    $count = cart_count();
+    $reply = $count > 0
+        ? "Giỏ hàng hiện có $count sản phẩm (đơn vị số lượng). Bạn có thể thay đổi số lượng hoặc xóa mặt hàng tại trang giỏ hàng."
+        : 'Giỏ hàng của bạn đang trống. Hãy chọn sản phẩm, sau đó nhấn “Thêm vào giỏ”.';
+    $links[] = chat_page_link('Mở giỏ hàng', 'cart.php');
+} elseif (preg_match('/dang nhap|dang ky|tai khoan|mat khau|quen mat khau|cap nhat thong tin/u', $text)) {
+    if (isset($_SESSION['user'])) {
+        $reply = 'Bạn đang đăng nhập tài khoản ' . $_SESSION['user']['name'] . '. Có thể vào trang tài khoản để đăng xuất.';
+    } else {
+        $reply = 'Bạn cần đăng nhập để đặt hàng và lưu đơn. Bạn có thể đăng ký tài khoản bằng họ tên, email và mật khẩu.';
+    }
+    $links[] = chat_page_link(isset($_SESSION['user']) ? 'Trang tài khoản' : 'Đăng nhập / Đăng ký', 'auth.php');
+} elseif (preg_match('/tra cuu don|ma don|don hang|tinh trang don|trang thai don|kiem tra don/u', $text)) {
+    if (!isset($_SESSION['user'])) {
+        $reply = 'Bạn vui lòng đăng nhập để xem đơn hàng gắn với tài khoản. Hiện chưa có trang tra cứu công khai bằng mã đơn.';
+        $links[] = chat_page_link('Đăng nhập', 'auth.php');
+    } else {
+        if (preg_match('/#?(\d{1,10})/u', $text, $idMatch)) {
+            $st = $db->prepare('SELECT id,total,address,status,payment_method,payment_status,created FROM orders WHERE id=? AND user_id=?');
+            $st->execute([(int)$idMatch[1], $_SESSION['user']['id']]);
+            if ($order = $st->fetch()) {
+                $paymentName = ['COD'=>'COD','BANK'=>'Chuyển khoản ngân hàng','EWALLET'=>'Ví điện tử'][$order['payment_method']] ?? $order['payment_method'];
+                $reply = "Đơn #{$order['id']}: trạng thái \"{$order['status']}\", thanh toán {$paymentName} — {$order['payment_status']}. Tổng tiền " . number_format((int)$order['total'], 0, ',', '.') . ' ₫.';
+            } else {
+                $reply = 'Không tìm thấy đơn hàng này trong tài khoản của bạn. Hãy kiểm tra lại mã đơn.';
+            }
+        } else {
+            $st = $db->prepare('SELECT id,total,status,payment_status,created FROM orders WHERE user_id=? ORDER BY id DESC LIMIT 5');
+            $st->execute([$_SESSION['user']['id']]);
+            $orders = $st->fetchAll();
+            if ($orders) {
+                $lines = [];
+                foreach ($orders as $order) {
+                    $lines[] = "#{$order['id']} — " . number_format((int)$order['total'], 0, ',', '.') . " ₫ — {$order['status']} ({$order['payment_status']})";
+                }
+                $reply = "Các đơn gần nhất:\n" . implode("\n", $lines) . "\nBạn có thể nhắn mã đơn để xem chi tiết.";
+            } else {
+                $reply = 'Tài khoản của bạn chưa có đơn hàng nào.';
             }
         }
     }
+} elseif (preg_match('/(lien he|so dien thoai|hotline|email|dia chi cua hang|fanpage|ho tro truc tiep)/u', $text)) {
+    $reply = 'Bạn có thể nhắn câu hỏi tại cửa sổ chat này hoặc ghi thông tin liên hệ trong phần đặt hàng. Hiện website không có hotline công khai được cấu hình.';
 }
 
-if ($reply === '') {
-    if (preg_match('/bán chạy|hot|nổi bật|khuyến mãi|ưu đãi|giảm giá/u', $text)) {
-        $found = $db->query('SELECT id, name, price FROM products ORDER BY sold DESC LIMIT 3')->fetchAll();
-        $reply = 'Đây là 3 sản phẩm bán chạy nhất hiện nay:';
-        foreach ($found as $item) {
-            $links[] = [
-                'label' => $item['name'] . ' — ' . number_format((int)$item['price'], 0, ',', '.') . ' ₫',
-                'url' => 'product.php?id=' . (int)$item['id'],
-            ];
+// Tìm sản phẩm theo tên, danh mục, mô tả hoặc các từ khóa gần đúng.
+if ($reply === '' && preg_match('/(tim|mua|ban co|co san pham|san pham|mat hang|hang nao|goi y|recommend|gia|duoi|tren|khoang|loai)/u', $text)) {
+    $clean = preg_replace('/\b(tim|kiem|mua|cho toi|giup toi|toi muon|ban co|san pham|mat hang|tim kiem|xem|goi y|gia|ve|voi|hay|mot|cai|loai|ban|co|khong|duoc|khong the)\b/u', ' ', $text);
+    $clean = trim(preg_replace('/\s+/u', ' ', $clean));
+
+    $minPrice = null;
+    $maxPrice = null;
+    if (preg_match('/duoi\s+(\d+(?:[.,]\d+)?)\s*(trieu|m|k|nghin|ngan|đ)?/u', $text, $m)) {
+        $amount = (float)str_replace(',', '.', $m[1]);
+        $unit = $m[2] ?? '';
+        $maxPrice = str_contains($unit, 'tr') || $unit === 'm' ? (int)($amount * 1000000) : ($unit === 'k' ? (int)($amount * 1000) : (int)($amount * 1000));
+    } elseif (preg_match('/(\d+(?:[.,]\d+)?)\s*(trieu|m)\s*tro xuong|tren|tu/u', $text, $m)) {
+        $amount = (float)str_replace(',', '.', $m[1]);
+        $unit = $m[2] ?? '';
+        $minPrice = str_contains($unit, 'tr') || $unit === 'm' ? (int)($amount * 1000000) : null;
+    }
+
+    $all = $db->query('SELECT id,name,category,price,old_price,description,sold FROM products')->fetchAll();
+    $scored = [];
+    $cleanTerms = array_values(array_filter(explode(' ', $clean), fn($term) => mb_strlen($term, 'UTF-8') >= 2));
+    if (!$cleanTerms) $cleanTerms = [$text];
+
+    foreach ($all as $p) {
+        $haystack = chat_normalize($p['name'] . ' ' . $p['category'] . ' ' . $p['description']);
+        $score = 0;
+        foreach ($cleanTerms as $term) {
+            if (str_contains($haystack, $term)) $score += 8;
+            similar_text($term, $haystack, $percent);
+            if ($percent >= 42) $score += 3;
         }
-    } elseif (preg_match('/giao hàng|ship|vận chuyển|bao lâu|mấy ngày|địa chỉ/u', $text)) {
-        $reply = 'Thời gian giao hàng thường từ 2–5 ngày làm việc tùy khu vực. Phí giao hàng được tính khi bạn xác nhận đơn tại trang giỏ hàng.';
-    } elseif (preg_match('/thanh toán|trả tiền|cod|chuyển khoản|thẻ/u', $text)) {
-        $reply = 'Hiện cửa hàng hỗ trợ thanh toán khi nhận hàng (COD). Khi đặt hàng, vui lòng nhập đầy đủ địa chỉ và số điện thoại để nhân viên liên hệ xác nhận.';
-    } elseif (preg_match('/đổi|trả|hoàn|bảo hành/u', $text)) {
-        $reply = 'Bạn có thể yêu cầu đổi/trả trong 7 ngày nếu sản phẩm còn nguyên tem, chưa qua sử dụng và có lỗi từ nhà sản xuất. Hãy giữ hóa đơn và liên hệ qua thông tin cửa hàng.';
-    } elseif (preg_match('/đơn hàng|tra cứu|tình trạng|đặt hàng/u', $text)) {
-        $reply = 'Hiện tại website chưa hỗ trợ tra cứu đơn bằng tin nhắn. Sau khi đặt hàng, nhân viên sẽ liên hệ xác nhận qua số điện thoại bạn đã cung cấp.';
-    } elseif (preg_match('/giỏ hàng|thêm vào giỏ/u', $text)) {
-        $reply = 'Bạn nhấn “Thêm vào giỏ” trên trang sản phẩm, sau đó mở biểu tượng giỏ hàng ở đầu trang để kiểm tra và đặt hàng.';
-        $links[] = ['label' => 'Mở giỏ hàng', 'url' => 'cart.php'];
-    } elseif (preg_match('/đăng nhập|tài khoản|mật khẩu|đăng ký/u', $text)) {
-        $reply = 'Bạn có thể đăng nhập hoặc tạo tài khoản tại trang Đăng nhập trên thanh menu.';
-        $links[] = ['label' => 'Mở trang tài khoản', 'url' => 'auth.php'];
-    } elseif (preg_match('/xin chào|chào|hello|hi\b|hey/u', $text)) {
-        $reply = 'Chào bạn! Mình có thể hỗ trợ tìm sản phẩm, giao hàng, thanh toán, đổi/trả hoặc hướng dẫn đặt hàng.';
-    } elseif (preg_match('/cảm ơn|thanks|thank/u', $text)) {
-        $reply = 'Không có gì ạ. Chúc bạn mua sắm vui vẻ tại EzyBuy!';
-    } else {
-        $reply = 'Mình chưa chắc hiểu câu hỏi. Bạn có thể hỏi về: tìm sản phẩm, giao hàng, thanh toán, đổi/trả hoặc cách đặt hàng.';
-        $links[] = ['label' => 'Xem tất cả sản phẩm', 'url' => 'index.php?all=1'];
+        if ($minPrice !== null && $p['price'] < $minPrice) $score = -100;
+        if ($maxPrice !== null && $p['price'] > $maxPrice) $score = -100;
+        if ($score > 0) $scored[] = ['score' => $score + (int)$p['sold'] / 100000, 'product' => $p];
+    }
+    usort($scored, fn($a, $b) => $b['score'] <=> $a['score']);
+    $found = array_slice(array_column($scored, 'product'), 0, 4);
+
+    if ($found) {
+        $reply = 'Mình tìm được các sản phẩm phù hợp nhất:';
+        foreach ($found as $p) {
+            $links[] = chat_page_link(
+                $p['name'] . ' — ' . number_format((int)$p['price'], 0, ',', '.') . ' ₫',
+                'product.php?id=' . (int)$p['id']
+            );
+        }
     }
 }
 
-echo json_encode(['ok' => true, 'reply' => $reply, 'links' => $links], JSON_UNESCAPED_UNICODE);
+// Fallback thông minh: không từ chối câu hỏi, trả lời ngắn gọn và đưa hướng dẫn tiếp.
+if ($reply === '') {
+    $reply = 'Mình chưa có thông tin chính xác cho câu hỏi này. Bạn có thể mô tả rõ tên sản phẩm, danh mục, mức giá hoặc ý định mua hàng để mình tìm đúng hơn.';
+    $links[] = chat_page_link('Tìm sản phẩm', 'index.php?all=1');
+    $links[] = chat_page_link('Xem giỏ hàng', 'cart.php');
+    $suggestions = ['Tìm tai nghe', 'Sản phẩm bán chạy', 'Cách thanh toán'];
+}
+
+$_SESSION['chat_history'][] = [
+    'time' => date('c'),
+    'message' => mb_substr($message, 0, 500, 'UTF-8'),
+];
+$_SESSION['chat_history'] = array_slice($_SESSION['chat_history'], -10);
+
+echo json_encode(['ok' => true, 'reply' => $reply, 'links' => $links, 'suggestions' => $suggestions], JSON_UNESCAPED_UNICODE);

@@ -256,6 +256,17 @@
         const data = await response.json();
         typing.remove();
         appendMessage(data.reply || 'Xin lỗi, tôi chưa thể trả lời lúc này.', data.ok ? 'bot' : 'bot', data.links || []);
+        if (Array.isArray(data.suggestions) && data.suggestions.length) {
+          const quick = $('.support-chat__quick', chat);
+          quick.replaceChildren();
+          data.suggestions.forEach(text => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = text;
+            button.onclick = () => sendChat(text);
+            quick.append(button);
+          });
+        }
       } catch (_) {
         typing.remove();
         appendMessage('Không thể kết nối máy chủ chat. Vui lòng thử lại.', 'bot');

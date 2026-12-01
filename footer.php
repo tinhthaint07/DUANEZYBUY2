@@ -22,6 +22,7 @@
       <button type="button" data-chat="Sản phẩm đang bán chạy">Sản phẩm hot</button>
       <button type="button" data-chat="Thời gian giao hàng">Giao hàng</button>
       <button type="button" data-chat="Cách thanh toán">Thanh toán</button>
+      <button type="button" data-chat="Hướng dẫn đặt hàng">Cách đặt hàng</button>
     </div>
     <form class="support-chat__form" id="support-chat-form">
       <input id="support-chat-input" name="message" type="text" placeholder="Nhập câu hỏi..." autocomplete="off" aria-label="Nội dung câu hỏi" required maxlength="500">
