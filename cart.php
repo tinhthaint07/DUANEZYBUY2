@@ -20,24 +20,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($a === 'add') $cart[$id] = ($cart[$id] ?? 0) + max(1, $qty);
     if ($a === 'set') { if ($qty > 0) $cart[$id] = $qty; else unset($cart[$id]); }
     if ($a === 'del') unset($cart[$id]);
-    if ($a === 'checkout' && $cart) {
-        if (!isset($_SESSION['user'])) { header('Location: auth.php'); exit; }
-        [$items, $total] = load_items($db, $cart);
-        $db->beginTransaction();
-        $db->prepare("INSERT INTO orders(user_id,total,address) VALUES(?,?,?)")
-           ->execute([$_SESSION['user']['id'], $total, trim($_POST['address'] ?? '')]);
-        $done = $db->lastInsertId();
-        $ins = $db->prepare("INSERT INTO order_items VALUES(?,?,?,?)");
-        foreach ($items as $i) $ins->execute([$done, $i['id'], $i['qty'], $i['price']]);
-        $db->commit();
-        $cart = [];
-    }
     $_SESSION['cart'] = $cart;
     if (($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') === 'fetch') {
         header('Content-Type: application/json');
         echo json_encode(['count' => array_sum($cart)]); exit;
     }
-    if ($a !== 'checkout') { header('Location: cart.php'); exit; }
+    header('Location: cart.php'); exit;
 }
 
 [$items, $total] = load_items($db, $cart);
@@ -45,9 +33,7 @@ $title = 'Giỏ hàng';
 require 'header.php';
 ?>
 <h1>Giỏ hàng</h1>
-<?php if ($done): ?>
-  <p class="ok">Đặt hàng thành công! Mã đơn #<?= $done ?>. Cảm ơn bạn đã mua sắm tại EzyBuy.</p>
-<?php elseif (!$items): ?>
+<?php if (!$items): ?>
   <p class="empty">Giỏ hàng đang trống. <a href="index.php">Chọn sản phẩm</a></p>
 <?php else: ?>
   <table>
@@ -69,11 +55,9 @@ require 'header.php';
     </tr>
     <?php endforeach; ?>
   </table>
-  <form method="post" class="checkout">
-    <input type="hidden" name="a" value="checkout">
+  <div class="checkout">
     <div class="price lg">Tổng cộng: <?= money($total) ?></div>
-    <textarea name="address" placeholder="Địa chỉ giao hàng" required></textarea>
-    <button class="btn">Đặt hàng</button>
+    <a class="btn" href="<?= isset($_SESSION['user']) ? 'checkout.php' : 'auth.php' ?>">Tiến hành đặt hàng</a>
     <?php if (!isset($_SESSION['user'])): ?><small>Bạn cần <a href="auth.php">đăng nhập</a> để đặt hàng.</small><?php endif; ?>
-  </form>
+  </div>
 <?php endif; require 'footer.php'; ?>

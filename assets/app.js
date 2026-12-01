@@ -185,6 +185,27 @@
     r.scrollTo({ left: end ? 0 : r.scrollLeft + r.clientWidth * .8, behavior: calm ? 'auto' : 'smooth' });
   });
 
+  const paymentNote = $('#payment-note');
+  if (paymentNote) {
+    const notes = {
+      COD: ['COD', 'Bạn thanh toán trực tiếp khi nhận hàng.'],
+      BANK: ['Chuyển khoản ngân hàng', 'Vui lòng ghi mã đơn hàng trong nội dung chuyển khoản.'],
+      EWALLET: ['Ví điện tử', 'Cửa hàng sẽ gửi mã thanh toán hoặc hướng dẫn ví khi xác nhận đơn.']
+    };
+    $$('input[name="payment_method"]').forEach(input => {
+      input.addEventListener('change', () => {
+        if (!input.checked) return;
+        const [title, detail] = notes[input.value];
+        paymentNote.replaceChildren();
+        const strong = document.createElement('strong');
+        strong.textContent = title;
+        const small = document.createElement('small');
+        small.textContent = detail;
+        paymentNote.append(strong, small);
+      });
+    });
+  }
+
   // Widget hỗ trợ khách hàng
   const chat = $('#support-chat'), chatToggle = $('#support-chat-toggle'), chatPanel = $('#support-chat-panel');
   const chatClose = $('#support-chat-close'), chatForm = $('#support-chat-form'), chatInput = $('#support-chat-input');
