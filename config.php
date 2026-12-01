@@ -255,6 +255,15 @@ if ($db->query("PRAGMA user_version")->fetchColumn() < 5) {
     $db->exec("ALTER TABLE products ADD COLUMN image TEXT");
     $db->exec("PRAGMA user_version=5");
 }
+if ($db->query("PRAGMA user_version")->fetchColumn() < 6) {
+    $columns = $db->query("PRAGMA table_info(orders)")->fetchAll(PDO::FETCH_COLUMN, 1);
+    if (!in_array('customer_name', $columns, true)) $db->exec("ALTER TABLE orders ADD COLUMN customer_name TEXT");
+    if (!in_array('phone', $columns, true)) $db->exec("ALTER TABLE orders ADD COLUMN phone TEXT");
+    if (!in_array('status', $columns, true)) $db->exec("ALTER TABLE orders ADD COLUMN status TEXT NOT NULL DEFAULT 'Mới'");
+    if (!in_array('payment_method', $columns, true)) $db->exec("ALTER TABLE orders ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'COD'");
+    if (!in_array('payment_status', $columns, true)) $db->exec("ALTER TABLE orders ADD COLUMN payment_status TEXT NOT NULL DEFAULT 'Chờ thanh toán'");
+    $db->exec("PRAGMA user_version=6");
+}
 $CATS = ['Điện tử'=>'🎧','Máy tính'=>'💻','Thời trang'=>'👕','Làm đẹp'=>'💄','Gia dụng'=>'🍳','Nội thất'=>'🛋️','Thực phẩm'=>'🍯','Sách'=>'📚','Văn phòng'=>'🪑','Thể thao'=>'🏋️','Du lịch & Dã ngoại'=>'⛺','Mẹ & Bé'=>'🍼','Đồ chơi'=>'🧸','Thú cưng'=>'🐕','Sức khỏe'=>'💊','Ô tô & Xe máy'=>'🚗','Nhạc cụ'=>'🎸','Game & Giải trí'=>'🎮','Vườn & Cây cảnh'=>'🪴','Dụng cụ & Sửa chữa'=>'🔧','Trang sức'=>'💍'];
 
 function e($s) { return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'); }

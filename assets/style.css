@@ -184,6 +184,32 @@ footer{text-align:center;padding:24px;color:var(--mute)}
 .support-chat__form button:disabled{opacity:.55}
 @media(max-width:700px){.support-chat{right:12px;bottom:12px}.support-chat__toggle{width:54px;padding:0;justify-content:center}.support-chat__toggle>span:last-child{display:none}.support-chat__panel{bottom:62px;right:0;width:calc(100vw - 24px);height:min(520px,calc(100vh - 100px))}}
 
+.checkout-layout{display:grid;grid-template-columns:minmax(280px,1.5fr) minmax(260px,.8fr);gap:16px}
+.checkout-layout h2{margin:0 0 4px}
+.checkout-form input,.checkout-form textarea,.admin-form input,.admin-form select,.admin-form textarea{width:100%}
+.payment-option{width:100%;display:flex;align-items:flex-start;gap:10px;padding:12px;border:1px solid #f2a900;border-radius:8px;background:#fffaf0}
+.payment-option input{width:auto}
+.payment-option span,.payment-option small{display:block}
+.payment-option small{color:var(--mute);margin-top:3px}
+.payment-option:has(input:checked){border-color:var(--orange);background:#fff7e8;box-shadow:0 0 0 2px rgba(255,153,0,.12)}
+.payment-note{width:100%;padding:10px 12px;border-radius:8px;background:#f3f6f8;color:var(--navy);border-left:4px solid var(--orange)}
+.payment-note strong,.payment-note small{display:block}
+.payment-note small{margin-top:3px;color:var(--mute)}
+.order-summary-row{width:100%;display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid #eee;padding:8px 0}
+.order-summary-row span{max-width:70%}
+.order-summary-total{width:100%;margin-top:8px;text-align:right;font-size:18px}
+.order-summary-total strong{color:var(--price)}
+.admin-layout{display:grid;grid-template-columns:minmax(280px,380px) 1fr;gap:16px;align-items:start}
+.admin-form{margin:0}
+.admin-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;width:100%}
+.admin-table{max-height:70vh;overflow:auto;background:#fff;border-radius:10px}
+.admin-table table{position:sticky;top:0}
+.admin-table th{text-align:left;padding:10px;background:var(--navy2);color:#fff}
+.admin-table td{font-size:13px}
+.inline-delete{display:inline;margin-left:8px}
+.inline-delete button{padding:0}
+@media(max-width:900px){.checkout-layout,.admin-layout{grid-template-columns:1fr}.admin-table{max-height:none}}
+
 /* Ảnh sản phẩm thật trên banner và ô danh mục trang chủ */
 .promo .art{height:190px;display:flex;align-items:center;justify-content:center;font-size:0;padding:8px}
 .promo .art img{width:100%;height:100%;max-width:220px;object-fit:contain;border-radius:12px;background:#fff;padding:8px;filter:drop-shadow(0 8px 10px rgba(0,0,0,.18))}
