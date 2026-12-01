@@ -185,6 +185,75 @@
     r.scrollTo({ left: end ? 0 : r.scrollLeft + r.clientWidth * .8, behavior: calm ? 'auto' : 'smooth' });
   });
 
+  // Widget hỗ trợ khách hàng
+  const chat = $('#support-chat'), chatToggle = $('#support-chat-toggle'), chatPanel = $('#support-chat-panel');
+  const chatClose = $('#support-chat-close'), chatForm = $('#support-chat-form'), chatInput = $('#support-chat-input');
+  const chatMessages = $('#support-chat-messages');
+  if (chat && chatToggle && chatPanel && chatClose && chatForm && chatInput && chatMessages) {
+    const setChatOpen = open => {
+      chatPanel.hidden = !open;
+      chatToggle.setAttribute('aria-expanded', String(open));
+      chat.classList.toggle('is-open', open);
+      if (open) setTimeout(() => chatInput.focus(), 80);
+    };
+    chatToggle.onclick = () => setChatOpen(chatPanel.hidden);
+    chatClose.onclick = () => setChatOpen(false);
+
+    const appendMessage = (text, type, links = []) => {
+      const message = document.createElement('div');
+      message.className = `support-message support-message--${type}`;
+      message.textContent = text;
+      chatMessages.append(message);
+      links.forEach(link => {
+        const a = document.createElement('a');
+        a.className = 'support-chat__link';
+        a.href = link.url;
+        a.textContent = link.label;
+        chatMessages.append(a);
+      });
+      chatMessages.scrollTop = chatMessages.scrollHeight;
+    };
+
+    const sendChat = async message => {
+      const text = message.trim();
+      if (!text) return;
+      appendMessage(text, 'user');
+      chatInput.value = '';
+      chatInput.disabled = true;
+      chatForm.querySelector('button').disabled = true;
+      const typing = document.createElement('div');
+      typing.className = 'support-message support-message--bot support-message--typing';
+      typing.textContent = 'Đang trả lời...';
+      chatMessages.append(typing);
+      chatMessages.scrollTop = chatMessages.scrollHeight;
+      try {
+        const response = await fetch('chat_support.php', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+          body: JSON.stringify({ message: text })
+        });
+        const data = await response.json();
+        typing.remove();
+        appendMessage(data.reply || 'Xin lỗi, tôi chưa thể trả lời lúc này.', data.ok ? 'bot' : 'bot', data.links || []);
+      } catch (_) {
+        typing.remove();
+        appendMessage('Không thể kết nối máy chủ chat. Vui lòng thử lại.', 'bot');
+      } finally {
+        chatInput.disabled = false;
+        chatForm.querySelector('button').disabled = false;
+        chatInput.focus();
+      }
+    };
+
+    chatForm.addEventListener('submit', event => {
+      event.preventDefault();
+      sendChat(chatInput.value);
+    });
+    $$('.support-chat__quick button', chat).forEach(button => {
+      button.onclick = () => sendChat(button.dataset.chat || '');
+    });
+  }
+
   // Tải trước trang khi rê chuột để chuyển trang gần như tức thì
   const seen = new Set();
   const pre = e => {
