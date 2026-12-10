@@ -2,6 +2,35 @@
   const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
 
+  const couponType = $('#coupon-type');
+  const couponValue = $('#coupon-value');
+  const couponValueLabel = $('#coupon-value-label');
+  const couponValueHelp = $('#coupon-value-help');
+  const couponCap = $('#coupon-cap');
+  const couponCapField = $('#coupon-cap-field');
+  if (couponType && couponValue && couponValueLabel && couponValueHelp && couponCap && couponCapField) {
+    let previousType = couponType.value;
+    const updateCouponFields = clearValue => {
+      const isPercent = couponType.value === 'percent';
+      couponValueLabel.textContent = isPercent ? 'Mức giảm (%)' : 'Số tiền giảm (₫)';
+      couponValueHelp.textContent = isPercent
+        ? 'Nhập tỷ lệ giảm từ 1 đến 100%.'
+        : 'Nhập số tiền muốn giảm bằng đồng, ví dụ: 50000.';
+      couponValue.placeholder = isPercent ? 'Ví dụ: 10' : 'Ví dụ: 50000';
+      if (isPercent) couponValue.max = '100';
+      else couponValue.removeAttribute('max');
+      couponCap.disabled = !isPercent;
+      couponCapField.hidden = !isPercent;
+      if (clearValue) couponValue.value = '';
+    };
+    couponType.addEventListener('change', () => {
+      const typeChanged = couponType.value !== previousType;
+      previousType = couponType.value;
+      updateCouponFields(typeChanged);
+    });
+    updateCouponFields(false);
+  }
+
   const searchForm = $('#search-form'), searchInput = $('#search-input'), suggestions = $('#search-suggestions');
   if (searchForm && searchInput && suggestions) {
     let timer, controller, activeIndex = -1;
@@ -120,6 +149,40 @@
     setTimeout(() => t.classList.add('out'), 2200); setTimeout(() => t.remove(), 2600);
   };
 
+  const subnav = $('.subnav');
+  if (subnav) {
+    let drag = null, suppressClickUntil = 0;
+    subnav.addEventListener('pointerdown', event => {
+      if (event.pointerType === 'touch' || event.button !== 0) return;
+      drag = { pointerId: event.pointerId, startX: event.clientX, scrollLeft: subnav.scrollLeft, moved: false };
+      subnav.classList.add('is-dragging');
+    });
+    window.addEventListener('pointermove', event => {
+      if (!drag || event.pointerId !== drag.pointerId) return;
+      const distance = event.clientX - drag.startX;
+      if (Math.abs(distance) > 4) drag.moved = true;
+      if (drag.moved) {
+        subnav.scrollLeft = drag.scrollLeft - distance;
+        event.preventDefault();
+      }
+    });
+    const endDrag = event => {
+      if (!drag || event.pointerId !== drag.pointerId) return;
+      if (drag.moved) suppressClickUntil = performance.now() + 250;
+      drag = null;
+      subnav.classList.remove('is-dragging');
+    };
+    window.addEventListener('pointerup', endDrag);
+    window.addEventListener('pointercancel', endDrag);
+    subnav.addEventListener('click', event => {
+      if (event.detail === 0 || performance.now() > suppressClickUntil) return;
+      event.preventDefault();
+      event.stopPropagation();
+      suppressClickUntil = 0;
+    }, true);
+    subnav.addEventListener('dragstart', event => event.preventDefault());
+  }
+
   const fly = f => {
     const src = f.closest('.card,.detail')?.querySelector('.pic'), dst = $('.cart');
     if (!src || !dst || calm) return;
@@ -142,12 +205,81 @@
     const btn = f.querySelector('button'); btn.disabled = true;
     try {
       const r = await fetch('cart.php', { method: 'POST', body: new FormData(f), headers: { 'X-Requested-With': 'fetch' } });
-      const c = $('.cart span'); c.textContent = (await r.json()).count;
+      const data = await r.json();
+      if (!r.ok) { toast(data.error || 'Không thể cập nhật giỏ hàng.'); return; }
+      const c = $('.cart span'); c.textContent = data.count;
       c.classList.remove('bump'); void c.offsetWidth; c.classList.add('bump');
       toast('Đã thêm vào giỏ hàng ✓'); fly(f);
     } catch (_) { f.submit(); }
-    btn.disabled = false;
+    finally { btn.disabled = false; }
   });
+
+  const cartSelection = $('[data-cart-selection]');
+  if (cartSelection) {
+    const selectAll = $('[data-cart-select-all]', cartSelection);
+    const checkboxes = $$('[data-cart-select]', cartSelection);
+    const selectedCount = $('[data-selected-count]', cartSelection);
+    const selectedTotal = $('[data-selected-total]', cartSelection);
+    const deleteSelected = $('[data-cart-delete-selected]', cartSelection);
+    const checkoutLink = $('[data-cart-checkout]', cartSelection);
+    let selectionQueue = Promise.resolve();
+
+    const updateSelectionSummary = () => {
+      const selected = checkboxes.filter(input => input.checked);
+      const total = selected.reduce((sum, input) => {
+        return sum + Number(input.closest('[data-cart-item]').dataset.lineTotal);
+      }, 0);
+      selectedCount.textContent = String(selected.length);
+      selectedTotal.textContent = `${new Intl.NumberFormat('vi-VN').format(total)} ₫`;
+      selectAll.checked = checkboxes.length > 0 && selected.length === checkboxes.length;
+      selectAll.indeterminate = selected.length > 0 && selected.length < checkboxes.length;
+      deleteSelected.disabled = selected.length === 0;
+      checkoutLink.classList.toggle('is-disabled', selected.length === 0);
+      checkoutLink.setAttribute('aria-disabled', String(selected.length === 0));
+      if (selected.length === 0) checkoutLink.setAttribute('tabindex', '-1');
+      else checkoutLink.removeAttribute('tabindex');
+    };
+
+    const saveSelection = (fields, restore) => {
+      selectionQueue = selectionQueue.then(async () => {
+        const body = new URLSearchParams(fields);
+        const response = await fetch('cart.php', {
+          method: 'POST',
+          body,
+          headers: { 'X-Requested-With': 'fetch' }
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || 'Không thể cập nhật lựa chọn.');
+      }).catch(error => {
+        restore();
+        updateSelectionSummary();
+        toast(error.message || 'Không thể cập nhật lựa chọn sản phẩm.');
+      });
+    };
+
+    checkboxes.forEach(input => input.addEventListener('change', () => {
+      const previous = !input.checked;
+      updateSelectionSummary();
+      saveSelection({
+        a: 'select',
+        id: input.dataset.productId,
+        selected: input.checked ? '1' : '0'
+      }, () => { input.checked = previous; });
+    }));
+
+    selectAll.addEventListener('change', () => {
+      const previous = checkboxes.map(input => input.checked);
+      const selected = selectAll.checked;
+      checkboxes.forEach(input => { input.checked = selected; });
+      updateSelectionSummary();
+      saveSelection({
+        a: 'select_all',
+        selected: selected ? '1' : '0'
+      }, () => checkboxes.forEach((input, index) => { input.checked = previous[index]; }));
+    });
+
+    updateSelectionSummary();
+  }
 
   // Hiện dần sản phẩm khi cuộn tới
   const io = new IntersectionObserver(es => es.forEach(x => {
@@ -192,18 +324,297 @@
       BANK: ['Chuyển khoản ngân hàng', 'Vui lòng ghi mã đơn hàng trong nội dung chuyển khoản.'],
       EWALLET: ['Ví điện tử', 'Cửa hàng sẽ gửi mã thanh toán hoặc hướng dẫn ví khi xác nhận đơn.']
     };
+    const updatePaymentNote = input => {
+      const note = notes[input.value];
+      if (!note) return;
+      paymentNote.replaceChildren();
+      const strong = document.createElement('strong');
+      strong.textContent = note[0];
+      const small = document.createElement('small');
+      small.textContent = note[1];
+      paymentNote.append(strong, small);
+    };
     $$('input[name="payment_method"]').forEach(input => {
+      input.addEventListener('change', () => { if (input.checked) updatePaymentNote(input); });
+    });
+    const checkedPayment = $('input[name="payment_method"]:checked');
+    if (checkedPayment) updatePaymentNote(checkedPayment);
+  }
+
+  const checkoutTotals = $('[data-checkout-totals]');
+  if (checkoutTotals) {
+    const subtotal = Number(checkoutTotals.dataset.subtotal);
+    const discount = Number(checkoutTotals.dataset.discount);
+    const shippingFee = $('[data-shipping-fee]', checkoutTotals);
+    const shippingLabel = $('[data-shipping-label]', checkoutTotals);
+    const orderTotal = $('[data-order-total]', checkoutTotals);
+    const formatMoney = amount => `${new Intl.NumberFormat('vi-VN').format(amount)} ₫`;
+    const updateCheckoutTotals = () => {
+      const selectedShipping = $('input[data-shipping-method]:checked');
+      if (!selectedShipping) return;
+      const baseFee = Number(selectedShipping.dataset.fee);
+      const freeThreshold = Number(selectedShipping.dataset.freeThreshold);
+      const fee = freeThreshold > 0 && subtotal >= freeThreshold ? 0 : baseFee;
+      shippingFee.textContent = formatMoney(fee);
+      shippingLabel.textContent = selectedShipping.dataset.label;
+      orderTotal.textContent = formatMoney(subtotal + fee - discount);
+      $$('input[data-shipping-method]').forEach(input => {
+        const price = $('[data-shipping-choice-price]', input.closest('.shipping-option'));
+        const optionFee = Number(input.dataset.freeThreshold) > 0 && subtotal >= Number(input.dataset.freeThreshold)
+          ? 0
+          : Number(input.dataset.fee);
+        price.textContent = optionFee === 0 ? 'Miễn phí' : formatMoney(optionFee);
+      });
+    };
+    $$('input[data-shipping-method]').forEach(input => input.addEventListener('change', updateCheckoutTotals));
+    updateCheckoutTotals();
+  }
+
+  const invoiceToggle = $('[data-invoice-toggle]'), invoiceFields = $('[data-invoice-fields]');
+  if (invoiceToggle && invoiceFields) {
+    const invoiceInputs = $$('input, textarea', invoiceFields);
+    const updateInvoiceFields = () => {
+      invoiceFields.hidden = !invoiceToggle.checked;
+      invoiceInputs.forEach(input => { input.required = invoiceToggle.checked; });
+    };
+    invoiceToggle.addEventListener('change', updateInvoiceFields);
+    updateInvoiceFields();
+  }
+
+  const addressDialog = $('#address-dialog');
+  if (addressDialog) {
+    const addressTitle = $('#address-dialog-title');
+    const addressId = $('input[name="address_id"]', addressDialog);
+    const recipientName = $('#new-recipient-name');
+    const recipientPhone = $('#new-phone');
+    const addressLine = $('#new-address-line');
+    const province = $('#new-province');
+    const ward = $('#new-ward');
+    const addressLabel = $('#new-address-label');
+    const makeDefault = $('input[name="new_default"]', addressDialog);
+    const addressUnits = JSON.parse($('#vietnam-admin-units').textContent);
+    const requiredAddressInputs = [recipientName, recipientPhone, addressLine, province, ward];
+    const addressFields = [...requiredAddressInputs, addressLabel];
+    const touchedAddressFields = new WeakSet();
+    const normalizeAddressText = value => String(value).normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/đ/g, 'd')
+      .replace(/[^a-z0-9]+/g, ' ').trim();
+    const expandAddressAbbreviations = value => ` ${normalizeAddressText(value)} `
+      .replace(/\btp\s+/g, 'thanh pho ')
+      .replace(/\bhcm\b|\bsg\b/g, 'ho chi minh')
+      .replace(/\bhn\b/g, 'ha noi')
+      .replace(/\bq\s+/g, 'quan ')
+      .replace(/\bp\s+/g, 'phuong ')
+      .replace(/\s+/g, ' ').trim();
+    const cleanAddressLine = value => String(value).trim().replace(/\s+/g, ' ')
+      .replace(/,{2,}/g, ',').replace(/\s*,\s*/g, ', ').replace(/(?:,\s*){2,}/g, ', ')
+      .replace(/^(?:,\s*)+|(?:,\s*)+$/g, '').trim();
+    const provinceNames = Array.from(province.options, option => option.value).filter(Boolean);
+    const provinceKey = value => normalizeAddressText(value).replace(/^(?:thanh pho|tinh)\s+/, '');
+    const addressDetailWordCount = value => {
+      let normalized = expandAddressAbbreviations(value);
+      provinceNames.forEach(name => {
+        normalized = ` ${normalized} `.split(` ${provinceKey(name)} `).join(' ').trim();
+      });
+      const locationWords = new Set(['tp', 'tinh', 'thanh', 'pho', 'quan', 'huyen', 'phuong', 'xa', 'duong', 'hem', 'ngo', 'ap', 'thon', 'to', 'khu', 'so', 'sai', 'gon']);
+      return normalized.split(/\s+/).filter(word => word && !/^\d+$/.test(word) && !locationWords.has(word)).length;
+    };
+    const conflictingAddressProvince = value => {
+      const normalized = ` ${expandAddressAbbreviations(value)} `;
+      return provinceNames.find(name => {
+        if (name === province.value) return false;
+        const key = ` ${provinceKey(name)} `;
+        return normalized.includes(key)
+          || (name === 'Thành phố Hồ Chí Minh' && normalized.includes(' sai gon '));
+      }) || '';
+    };
+    const phoneErrorFor = () => {
+      if (!recipientPhone.value.trim()) return 'Vui lòng nhập số điện thoại người nhận.';
+      let value = recipientPhone.value.trim().replace(/[\s().-]+/g, '');
+      if (/^\+84\d{9}$/.test(value)) value = `0${value.slice(3)}`;
+      else if (/^84\d{9}$/.test(value)) value = `0${value.slice(2)}`;
+      if (!/^\d+$/.test(value)) return 'Số điện thoại chỉ được chứa chữ số hoặc dấu phân cách thông dụng.';
+      if (!/^0[35789]\d{8}$/.test(value)) {
+        return 'Số điện thoại di động Việt Nam cần có 10 số và đầu số 03, 05, 07, 08 hoặc 09.';
+      }
+      if (/(\d)\1{5,}/.test(value)) {
+        return 'Số điện thoại không được có cùng một chữ số lặp từ 6 lần liên tiếp.';
+      }
+      const lastEight = value.slice(-8);
+      for (let start = 0; start <= 2; start += 1) {
+        let ascending = true;
+        let descending = true;
+        for (let offset = 1; offset < 6; offset += 1) {
+          const previous = Number(lastEight[start + offset - 1]);
+          const current = Number(lastEight[start + offset]);
+          if (current !== previous + 1) ascending = false;
+          if (current !== previous - 1) descending = false;
+        }
+        if (ascending || descending) {
+          return 'Số điện thoại không được chứa 6 chữ số tăng hoặc giảm liên tiếp.';
+        }
+      }
+      return '';
+    };
+    const updateWards = selectedWard => {
+      const wards = addressUnits[province.value] || [];
+      ward.replaceChildren();
+      const placeholder = document.createElement('option');
+      placeholder.value = '';
+      placeholder.disabled = true;
+      placeholder.textContent = 'Chọn phường / xã';
+      ward.append(placeholder);
+      wards.forEach(name => {
+        const option = document.createElement('option');
+        option.value = name;
+        option.textContent = name;
+        ward.append(option);
+      });
+      ward.disabled = !province.value || wards.length === 0;
+      ward.value = wards.includes(selectedWard) ? selectedWard : '';
+    };
+    const addressErrorFor = new Map([
+      [recipientName, () => {
+        const value = recipientName.value.trim().replace(/\s+/g, ' ');
+        if (!value) return 'Vui lòng nhập họ và tên người nhận.';
+        const validName = /^[\p{L}]+(?:[ '\u2019-][\p{L}]+)*$/u.test(value);
+        if ([...value].length < 3 || [...value].length > 80 || !value.includes(' ') || !validName) {
+          return 'Họ tên cần có ít nhất 2 từ và chỉ gồm chữ cái.';
+        }
+        return '';
+      }],
+      [recipientPhone, phoneErrorFor],
+      [addressLine, () => {
+        const value = cleanAddressLine(addressLine.value);
+        if (!value) return 'Vui lòng nhập địa chỉ chi tiết.';
+        if ([...value].length < 5) return 'Địa chỉ cần có ít nhất 5 ký tự.';
+        if ([...value].length > 250) return 'Địa chỉ chi tiết không được dài quá 250 ký tự.';
+        if (/(\p{L})\1{5,}/iu.test(value)) return 'Địa chỉ không được lặp cùng một chữ cái từ 6 lần liên tiếp.';
+        if (!/\p{L}/u.test(value) || !/\p{N}/u.test(value)) {
+          return 'Địa chỉ cần có cả chữ và số, ví dụ số nhà và tên đường.';
+        }
+        const detailWords = (value.match(/[\p{L}\p{N}]+/gu) || []).length;
+        const conflictingProvince = conflictingAddressProvince(value);
+        if (conflictingProvince) return 'Địa chỉ chi tiết có tỉnh / thành phố không khớp lựa chọn ở trên.';
+        if (detailWords < 2 || addressDetailWordCount(value) < 2) {
+          return 'Nhập số nhà, tên đường và khu vực để giao hàng chính xác hơn.';
+        }
+        const fullAddress = `${value}, ${ward.value}, ${province.value}`;
+        const wordCount = (fullAddress.match(/[\p{L}\p{N}]+/gu) || []).length;
+        if ([...fullAddress].length < 15 || [...fullAddress].length > 300 || wordCount < 3) {
+          return 'Vui lòng nhập địa chỉ rõ ràng hơn.';
+        }
+        return '';
+      }],
+      [province, () => province.value ? '' : 'Vui lòng chọn tỉnh / thành phố.'],
+      [ward, () => {
+        if (!province.value) return 'Vui lòng chọn tỉnh / thành phố trước.';
+        if (!ward.value) return 'Vui lòng chọn phường / xã.';
+        return (addressUnits[province.value] || []).includes(ward.value)
+          ? ''
+          : 'Vui lòng chọn phường / xã thuộc tỉnh / thành phố đã chọn.';
+      }],
+      [addressLabel, () => ['Nhà riêng', 'Công ty', 'Khác'].includes(addressLabel.value) ? '' : 'Vui lòng chọn loại địa chỉ hợp lệ.']
+    ]);
+    updateWards(ward.value);
+    const showAddressFieldError = input => {
+      const message = addressErrorFor.get(input)();
+      const error = input.closest('.checkout-field').querySelector('[data-address-error]');
+      input.setAttribute('aria-invalid', message ? 'true' : 'false');
+      error.textContent = message;
+      error.hidden = !message;
+      return message === '';
+    };
+    const clearAddressErrors = () => {
+      addressFields.forEach(input => {
+        input.removeAttribute('aria-invalid');
+        const error = input.closest('.checkout-field').querySelector('[data-address-error]');
+        error.textContent = '';
+        error.hidden = true;
+        touchedAddressFields.delete(input);
+      });
+    };
+    addressFields.forEach(input => {
+      if (input.getAttribute('aria-invalid') === 'true') touchedAddressFields.add(input);
+      input.addEventListener('blur', () => {
+        touchedAddressFields.add(input);
+        if (input === addressLine) addressLine.value = cleanAddressLine(addressLine.value);
+        showAddressFieldError(input);
+      });
+      input.addEventListener('input', () => {
+        if (touchedAddressFields.has(input)) showAddressFieldError(input);
+      });
       input.addEventListener('change', () => {
-        if (!input.checked) return;
-        const [title, detail] = notes[input.value];
-        paymentNote.replaceChildren();
-        const strong = document.createElement('strong');
-        strong.textContent = title;
-        const small = document.createElement('small');
-        small.textContent = detail;
-        paymentNote.append(strong, small);
+        if (input === province) {
+          updateWards('');
+          if (touchedAddressFields.has(ward)) showAddressFieldError(ward);
+        }
+        if (touchedAddressFields.has(input)) showAddressFieldError(input);
+        if (input === province && touchedAddressFields.has(addressLine)) showAddressFieldError(addressLine);
       });
     });
+    const openAddressDialog = () => {
+      requiredAddressInputs.forEach(input => { input.required = true; });
+      if (!addressDialog.open) addressDialog.showModal();
+    };
+    const closeAddressDialog = () => {
+      if (addressDialog.open) addressDialog.close();
+      requiredAddressInputs.forEach(input => { input.required = false; });
+    };
+    const addAddressButton = $('[data-add-address]');
+    if (addAddressButton) {
+      addAddressButton.addEventListener('click', () => {
+        clearAddressErrors();
+        addressId.value = '0';
+        addressTitle.textContent = 'Thêm địa chỉ nhận hàng mới';
+        recipientName.value = '';
+        recipientPhone.value = '';
+        addressLine.value = '';
+        province.value = '';
+        updateWards('');
+        addressLabel.value = 'Nhà riêng';
+        makeDefault.checked = Number(addressDialog.dataset.addressCount) === 0;
+        openAddressDialog();
+      });
+    }
+    $$('[data-edit-address]').forEach(button => button.addEventListener('click', () => {
+      clearAddressErrors();
+      addressId.value = button.dataset.addressId;
+      addressTitle.textContent = 'Chỉnh sửa địa chỉ';
+      recipientName.value = button.dataset.recipientName;
+      recipientPhone.value = button.dataset.phone;
+      addressLine.value = button.dataset.addressLine;
+      province.value = button.dataset.province;
+      updateWards(button.dataset.ward || '');
+      addressLabel.value = button.dataset.label;
+      makeDefault.checked = button.dataset.default === '1';
+      openAddressDialog();
+    }));
+    const saveAddressButton = $('[data-address-save]');
+    saveAddressButton.addEventListener('click', event => {
+      addressLine.value = cleanAddressLine(addressLine.value);
+      let firstInvalidField = null;
+      addressFields.forEach(input => {
+        touchedAddressFields.add(input);
+        if (!showAddressFieldError(input) && !firstInvalidField) firstInvalidField = input;
+      });
+      if (firstInvalidField) {
+        event.preventDefault();
+        firstInvalidField.focus();
+      }
+    });
+    $$('[data-close-address-dialog]').forEach(button => button.addEventListener('click', closeAddressDialog));
+    addressDialog.addEventListener('close', () => {
+      requiredAddressInputs.forEach(input => { input.required = false; });
+    });
+    addressDialog.addEventListener('click', event => {
+      if (event.target === addressDialog) closeAddressDialog();
+    });
+    $$('input[name="shipping_address_id"]').forEach(input => input.addEventListener('change', () => {
+      $$('.address-card').forEach(card => card.classList.remove('is-selected'));
+      input.closest('.address-card').classList.add('is-selected');
+    }));
+    if (addressDialog.dataset.autopen === '1') openAddressDialog();
   }
 
   // Widget hỗ trợ khách hàng

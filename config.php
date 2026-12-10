@@ -1,12 +1,11 @@
 <?php
+require_once __DIR__ . '/app/Models/Database.php';
 if (PHP_SAPI !== 'cli' && extension_loaded('zlib') && !ini_get('zlib.output_compression')) ob_start('ob_gzhandler');
 if (PHP_SAPI !== 'cli') session_start();
-$db = new PDO('sqlite:' . __DIR__ . '/ezybuy.db', null, null, [
-    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-    PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-    PDO::ATTR_PERSISTENT => true,
-]);
-$db->exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;");
+$db = Database::connect();
+
+if ($db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite') {
+    $db->exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;");
 
 // Chỉ tạo/nâng cấp CSDL khi cần (nhanh hơn mỗi lần tải trang)
 if ($db->query("PRAGMA user_version")->fetchColumn() < 2) {
@@ -264,10 +263,126 @@ if ($db->query("PRAGMA user_version")->fetchColumn() < 6) {
     if (!in_array('payment_status', $columns, true)) $db->exec("ALTER TABLE orders ADD COLUMN payment_status TEXT NOT NULL DEFAULT 'Chờ thanh toán'");
     $db->exec("PRAGMA user_version=6");
 }
+if ($db->query("PRAGMA user_version")->fetchColumn() < 7) {
+    $columns = $db->query("PRAGMA table_info(orders)")->fetchAll(PDO::FETCH_COLUMN, 1);
+    $orderColumns = [
+        'subtotal' => 'INTEGER NOT NULL DEFAULT 0',
+        'shipping_method' => "TEXT NOT NULL DEFAULT 'standard'",
+        'shipping_fee' => 'INTEGER NOT NULL DEFAULT 0',
+        'coupon_code' => 'TEXT',
+        'discount' => 'INTEGER NOT NULL DEFAULT 0',
+        'invoice_requested' => 'INTEGER NOT NULL DEFAULT 0',
+        'invoice_company' => 'TEXT',
+        'invoice_tax_code' => 'TEXT',
+        'invoice_address' => 'TEXT',
+    ];
+    foreach ($orderColumns as $column => $definition) {
+        if (!in_array($column, $columns, true)) {
+            $db->exec("ALTER TABLE orders ADD COLUMN $column $definition");
+        }
+    }
+    $db->exec("CREATE TABLE IF NOT EXISTS coupons(
+        id INTEGER PRIMARY KEY,
+        code TEXT NOT NULL COLLATE NOCASE UNIQUE,
+        discount_type TEXT NOT NULL CHECK(discount_type IN ('percent','fixed')),
+        discount_value INTEGER NOT NULL,
+        min_subtotal INTEGER NOT NULL DEFAULT 0,
+        max_discount INTEGER,
+        starts_at TEXT,
+        expires_at TEXT,
+        active INTEGER NOT NULL DEFAULT 1,
+        created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )");
+    $db->exec("PRAGMA user_version=7");
+}
+if ($db->query("PRAGMA user_version")->fetchColumn() < 8) {
+    $db->exec("CREATE TABLE IF NOT EXISTS user_addresses(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        recipient_name TEXT NOT NULL,
+        phone TEXT NOT NULL,
+        address_line TEXT NOT NULL,
+        province TEXT NOT NULL,
+        label TEXT NOT NULL DEFAULT 'Nhà riêng',
+        is_default INTEGER NOT NULL DEFAULT 0,
+        created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )");
+    $db->exec("CREATE INDEX IF NOT EXISTS idx_user_addresses_user ON user_addresses(user_id, id DESC)");
+    $db->exec("PRAGMA user_version=8");
+}
+if ($db->query("PRAGMA user_version")->fetchColumn() < 9) {
+    $addressColumns = $db->query('PRAGMA table_info(user_addresses)')->fetchAll(PDO::FETCH_COLUMN, 1);
+    if (!in_array('ward', $addressColumns, true)) {
+        $db->exec("ALTER TABLE user_addresses ADD COLUMN ward TEXT NOT NULL DEFAULT ''");
+    }
+    $db->exec("PRAGMA user_version=9");
+}
+}
 $CATS = ['Điện tử'=>'🎧','Máy tính'=>'💻','Thời trang'=>'👕','Làm đẹp'=>'💄','Gia dụng'=>'🍳','Nội thất'=>'🛋️','Thực phẩm'=>'🍯','Sách'=>'📚','Văn phòng'=>'🪑','Thể thao'=>'🏋️','Du lịch & Dã ngoại'=>'⛺','Mẹ & Bé'=>'🍼','Đồ chơi'=>'🧸','Thú cưng'=>'🐕','Sức khỏe'=>'💊','Ô tô & Xe máy'=>'🚗','Nhạc cụ'=>'🎸','Game & Giải trí'=>'🎮','Vườn & Cây cảnh'=>'🪴','Dụng cụ & Sửa chữa'=>'🔧','Trang sức'=>'💍'];
 
 function e($s) { return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'); }
 function money($n) { return number_format($n, 0, ',', '.') . ' ₫'; }
+function normalize_vietnamese_text($text) {
+    $text = mb_strtolower(trim($text), 'UTF-8');
+    $text = preg_replace('/[^\p{L}\p{N}\s]+/u', ' ', $text);
+    $map = [
+        'à'=>'a','á'=>'a','ả'=>'a','ã'=>'a','ạ'=>'a','ă'=>'a','ằ'=>'a','ắ'=>'a','ẳ'=>'a','ẵ'=>'a','ặ'=>'a',
+        'â'=>'a','ầ'=>'a','ấ'=>'a','ẩ'=>'a','ẫ'=>'a','ậ'=>'a','đ'=>'d','è'=>'e','é'=>'e','ẻ'=>'e','ẽ'=>'e','ẹ'=>'e',
+        'ê'=>'e','ề'=>'e','ế'=>'e','ể'=>'e','ễ'=>'e','ệ'=>'e','ì'=>'i','í'=>'i','ỉ'=>'i','ĩ'=>'i','ị'=>'i',
+        'ò'=>'o','ó'=>'o','ỏ'=>'o','õ'=>'o','ọ'=>'o','ô'=>'o','ồ'=>'o','ố'=>'o','ổ'=>'o','ỗ'=>'o','ộ'=>'o',
+        'ơ'=>'o','ờ'=>'o','ớ'=>'o','ở'=>'o','ỡ'=>'o','ợ'=>'o','ù'=>'u','ú'=>'u','ủ'=>'u','ũ'=>'u','ụ'=>'u',
+        'ư'=>'u','ừ'=>'u','ứ'=>'u','ử'=>'u','ữ'=>'u','ự'=>'u','ỳ'=>'y','ý'=>'y','ỷ'=>'y','ỹ'=>'y','ỵ'=>'y'
+    ];
+    $text = strtr($text, $map);
+    return trim(preg_replace('/\s+/u', ' ', $text));
+}
+function checkout_shipping_options() {
+    return [
+        'standard' => ['label' => 'Giao tiêu chuẩn', 'fee' => 25000, 'free_threshold' => 1000000, 'estimate' => 'Dự kiến 3–5 ngày'],
+        'express' => ['label' => 'Giao nhanh', 'fee' => 45000, 'free_threshold' => 0, 'estimate' => 'Dự kiến 1–2 ngày'],
+    ];
+}
+function checkout_shipping_fee($method, $subtotal) {
+    $options = checkout_shipping_options();
+    if (!isset($options[$method])) return 0;
+    $option = $options[$method];
+    if ($method === 'standard' && $subtotal >= $option['free_threshold']) return 0;
+    return $option['fee'];
+}
+function checkout_vietnam_address_units() {
+    static $units = null;
+    if ($units !== null) {
+        return $units;
+    }
+    $path = __DIR__ . '/data/vietnam-admin-units.json';
+    $content = file_get_contents($path);
+    if ($content === false) {
+        throw new RuntimeException('Unable to read the Vietnam administrative-unit dataset.');
+    }
+    $dataset = json_decode($content, true, 512, JSON_THROW_ON_ERROR);
+    if (!isset($dataset['provinces']) || !is_array($dataset['provinces']) || count($dataset['provinces']) !== 34) {
+        throw new RuntimeException('The Vietnam administrative-unit dataset is incomplete.');
+    }
+    foreach ($dataset['provinces'] as $province => $wards) {
+        if (!is_string($province) || trim($province) === '' || !is_array($wards) || !$wards) {
+            throw new RuntimeException('The Vietnam administrative-unit dataset contains invalid entries.');
+        }
+        foreach ($wards as $ward) {
+            if (!is_string($ward) || trim($ward) === '') {
+                throw new RuntimeException('The Vietnam administrative-unit dataset contains an invalid ward.');
+            }
+        }
+    }
+    $units = $dataset['provinces'];
+    return $units;
+}
+function checkout_vietnam_provinces() {
+    return array_keys(checkout_vietnam_address_units());
+}
+function checkout_vietnam_wards($province) {
+    $units = checkout_vietnam_address_units();
+    return $units[$province] ?? [];
+}
 function cart_count() { return array_sum($_SESSION['cart'] ?? []); }
 function asset($f) { return "assets/$f?v=" . filemtime(__DIR__ . "/assets/$f"); }
 
@@ -290,20 +405,13 @@ function mini($p) {
         . '<div class="price">' . money($p['price']) . '</div>' . ($off ? '<s>' . money($p['old_price']) . '</s>' : '') . '</a>';
 }
 
-// Ảnh sản phẩm: chỉ dùng ảnh riêng tải lên hoặc ảnh khớp tên đầy đủ.
-// Không suy đoán ảnh từ danh mục vì một ảnh chung có thể không đúng mặt hàng.
-function pic($p) {
-    $nameRaw = (string)($p['name'] ?? 'Sản phẩm');
-    $name = e($nameRaw);
+function product_image_path($p) {
     $file = (string)($p['image'] ?? '');
-
     if ($file !== '' && is_file(__DIR__ . '/' . $file)) {
-        $src = e($file) . '?v=' . filemtime(__DIR__ . '/' . $file);
-        return '<img src="' . $src . '" alt="' . $name . '" loading="lazy" decoding="async">';
+        return $file;
     }
 
-    // Danh sách khớp theo tên đầy đủ, không dùng contains/fuzzy matching.
-    $exactPhotos = [
+    static $exactPhotos = [
         'Tai nghe không dây' => 'headphones.jpg',
         'Tai nghe kiểm âm' => 'headphones.jpg',
         'Laptop văn phòng 15.6 inch' => 'laptop.jpg',
@@ -326,11 +434,26 @@ function pic($p) {
         'Mũ bảo hiểm 3/4' => 'motorcycle-helmet.jpg',
     ];
 
+    $nameRaw = (string)($p['name'] ?? 'Sản phẩm');
     if (isset($exactPhotos[$nameRaw])) {
         $path = 'assets/img/' . $exactPhotos[$nameRaw];
         if (is_file(__DIR__ . '/' . $path)) {
-            return '<img src="' . e($path) . '?v=' . filemtime(__DIR__ . '/' . $path) . '" alt="' . $name . '" loading="lazy" decoding="async">';
+            return $path;
         }
+    }
+
+    return null;
+}
+
+// Ảnh sản phẩm: chỉ dùng ảnh riêng tải lên hoặc ảnh khớp tên đầy đủ.
+// Không suy đoán ảnh từ danh mục vì một ảnh chung có thể không đúng mặt hàng.
+function pic($p) {
+    $nameRaw = (string)($p['name'] ?? 'Sản phẩm');
+    $name = e($nameRaw);
+    $path = product_image_path($p);
+    if ($path !== null) {
+        $src = e($path) . '?v=' . filemtime(__DIR__ . '/' . $path);
+        return '<img src="' . $src . '" alt="' . $name . '" loading="lazy" decoding="async">';
     }
 
     // Chưa có ảnh khớp chính xác: hiển thị trạng thái rõ ràng, không thay bằng ảnh sai.
