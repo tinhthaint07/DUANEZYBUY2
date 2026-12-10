@@ -47,6 +47,7 @@ final class CartModel
             $statement->execute([$id]);
             $product = $statement->fetch();
             if ($product) {
+                $product = product_apply_sale_expiry($product);
                 $product['qty'] = $quantity;
                 $items[] = $product;
                 $total += $product['price'] * $quantity;
@@ -64,12 +65,14 @@ final class CartModel
 
         $ids = array_keys($selected);
         $placeholders = implode(',', array_fill(0, count($ids), '?'));
-        $statement = $this->db->prepare("SELECT id, price FROM products WHERE id IN ($placeholders)");
+        $statement = $this->db->prepare(
+            "SELECT id,price,old_price,sale_ends_at FROM products WHERE id IN ($placeholders)"
+        );
         $statement->execute($ids);
 
         $total = 0;
         $count = 0;
-        foreach ($statement->fetchAll() as $product) {
+        foreach (array_map('product_apply_sale_expiry', $statement->fetchAll()) as $product) {
             $id = (int)$product['id'];
             if (!array_key_exists($id, $cart)) {
                 continue;

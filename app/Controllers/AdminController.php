@@ -21,6 +21,8 @@ final class AdminController
         $action = $_POST['action'] ?? $_GET['action'] ?? '';
         $orderStatuses = $this->orderStatuses;
         $categories = $GLOBALS['CATS'];
+        $vietnamTimezone = new DateTimeZone('Asia/Ho_Chi_Minh');
+        $saleMinDate = (new DateTimeImmutable('now', $vietnamTimezone))->format('Y-m-d\TH:i');
 
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $id = (int)($_POST['id'] ?? 0);
@@ -85,6 +87,7 @@ final class AdminController
                         $msg = "Đã cập nhật trạng thái đơn hàng #$id.";
                     }
                 } elseif (in_array($action, ['create', 'update'], true)) {
+                    $saleEndsAt = $this->couponDateTime($_POST['sale_ends_at'] ?? '');
                     $product = [
                         'name' => trim($_POST['name'] ?? ''),
                         'category' => trim($_POST['category'] ?? ''),
@@ -95,18 +98,28 @@ final class AdminController
                         'rating' => filter_var($_POST['rating'] ?? '0', FILTER_VALIDATE_FLOAT),
                         'sold' => filter_var($_POST['sold'] ?? '0', FILTER_VALIDATE_INT),
                     ];
+                    if ($saleEndsAt !== false && $product['old_price'] !== false && $product['price'] !== false
+                        && $product['old_price'] <= $product['price']) {
+                        $saleEndsAt = null;
+                    }
+                    $saleNow = (new DateTimeImmutable('now', $vietnamTimezone))->format('Y-m-d H:i:s');
                     if ($product['name'] === ''
                         || !in_array($product['category'], array_keys($categories), true)
                         || $product['price'] === false || $product['price'] <= 0
                         || $product['old_price'] === false || $product['old_price'] < 0
+                        || $saleEndsAt === false
+                        || ($saleEndsAt !== null && $saleEndsAt <= $saleNow)
                         || $product['rating'] === false || $product['rating'] < 0 || $product['rating'] > 5
                         || $product['sold'] === false || $product['sold'] < 0
                         || ($action === 'update' && $id <= 0)) {
                         $error = 'Vui lòng nhập thông tin sản phẩm hợp lệ.';
-                    } elseif ($action === 'create') {
+                    } else {
+                        $product['sale_ends_at'] = $saleEndsAt;
+                    }
+                    if ($error === '' && $action === 'create') {
                         $model->createProduct($product);
                         $msg = 'Đã thêm sản phẩm mới.';
-                    } else {
+                    } elseif ($error === '' && $action === 'update') {
                         $model->updateProduct($id, $product);
                         $msg = "Đã cập nhật sản phẩm #$id.";
                     }

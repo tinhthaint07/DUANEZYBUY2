@@ -19,6 +19,7 @@ final class CheckoutModel
             $statement->execute([(int)$id]);
             $product = $statement->fetch();
             if ($product) {
+                $product = product_apply_sale_expiry($product);
                 $product['qty'] = max(1, (int)$quantity);
                 $items[] = $product;
                 $total += $product['price'] * $product['qty'];

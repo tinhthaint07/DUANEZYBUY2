@@ -8,6 +8,7 @@ final class HomeModel
 
     public function homepageData(array $categories): array
     {
+        $now = (new DateTimeImmutable('now', new DateTimeZone('Asia/Ho_Chi_Minh')))->format('Y-m-d H:i:s');
         $homeProducts = $this->fetchProducts('SELECT * FROM products ORDER BY sold DESC');
         $productsByCategory = [];
         $bestProductsByCategory = [];
@@ -44,8 +45,10 @@ final class HomeModel
                     ['Đồ chơi']
                 ),
                 'discounts' => $this->fetchProducts(
-                    'SELECT * FROM products WHERE old_price > 0 '
-                    . 'ORDER BY (old_price - price) * 100.0 / old_price DESC LIMIT 12'
+                    'SELECT * FROM products WHERE old_price > price '
+                    . 'AND (sale_ends_at IS NULL OR sale_ends_at > ?) '
+                    . 'ORDER BY (old_price - price) * 100.0 / old_price DESC LIMIT 12',
+                    [$now]
                 ),
                 'bestsellers' => array_slice($homeProducts, 0, 12),
             ],
@@ -77,8 +80,10 @@ final class HomeModel
         $orders = [
             'new' => 'id DESC',
             'hot' => 'sold DESC',
-            'asc' => 'price ASC',
-            'desc' => 'price DESC',
+            'asc' => 'CASE WHEN old_price > price AND sale_ends_at IS NOT NULL AND sale_ends_at <= ? '
+                . 'THEN old_price ELSE price END ASC',
+            'desc' => 'CASE WHEN old_price > price AND sale_ends_at IS NOT NULL AND sale_ends_at <= ? '
+                . 'THEN old_price ELSE price END DESC',
         ];
         $where = ' WHERE 1';
         $parameters = [];
@@ -100,10 +105,13 @@ final class HomeModel
         $page = min($pages, max(1, $requestedPage));
         $order = $orders[$sort] ?? $orders['new'];
         $offset = ($page - 1) * $perPage;
+        $orderParameters = in_array($sort, ['asc', 'desc'], true)
+            ? [(new DateTimeImmutable('now', new DateTimeZone('Asia/Ho_Chi_Minh')))->format('Y-m-d H:i:s')]
+            : [];
         $statement = $this->db->prepare(
             "SELECT * FROM products$where ORDER BY $order LIMIT $perPage OFFSET $offset"
         );
-        $statement->execute($parameters);
+        $statement->execute(array_merge($parameters, $orderParameters));
 
         return [
             'items' => $statement->fetchAll(),

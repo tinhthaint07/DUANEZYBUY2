@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS products (
     category VARCHAR(120) NOT NULL,
     price BIGINT NOT NULL,
     old_price BIGINT NOT NULL DEFAULT 0,
+    sale_ends_at DATETIME NULL,
     icon VARCHAR(32) NOT NULL DEFAULT '',
     description TEXT NOT NULL,
     rating DECIMAL(3,1) NOT NULL DEFAULT 0,

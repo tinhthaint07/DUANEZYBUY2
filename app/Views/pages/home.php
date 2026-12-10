@@ -5,13 +5,30 @@ require dirname(__DIR__) . '/layout/header.php';
 <?php if (isset($homeData)): ?>
 <?php
 $promos = [
-    ['Tuần lễ', 'Black Friday', '🛍️🎁', ['sort' => 'hot']],
-    ['Giảm đến 40%', 'đồ điện tử', '💻🎧', ['cat' => 'Điện tử']],
-    ['Giảm đến 35%', 'đồ chơi & trò chơi', '🧸🧩', ['cat' => 'Đồ chơi']],
-    ['Giảm đến 40%', 'thời trang', '👗👟', ['cat' => 'Thời trang']],
-    ['Giảm đến 35%', 'đồ gia dụng', '☕🍳', ['cat' => 'Gia dụng']],
-    ['Giảm đến 30%', 'làm đẹp', '💄🌸', ['cat' => 'Làm đẹp']],
+    ['Được yêu thích', 'Sản phẩm bán chạy', '🛍️🎁', ['sort' => 'hot']],
+    ['Khám phá', 'Điện tử & phụ kiện', '💻🎧', ['cat' => 'Điện tử']],
+    ['Vui chơi', 'Đồ chơi & giải trí', '🧸🧩', ['cat' => 'Đồ chơi']],
+    ['Phong cách', 'Thời trang mỗi ngày', '👗👟', ['cat' => 'Thời trang']],
+    ['Tiện nghi', 'Đồ gia dụng hữu ích', '☕🍳', ['cat' => 'Gia dụng']],
+    ['Chăm sóc', 'Làm đẹp & sức khỏe', '💄🌸', ['cat' => 'Làm đẹp']],
 ];
+$featuredProducts = [];
+foreach ($homeData['rows']['discounts'] as $product) {
+    $product = product_apply_sale_expiry($product);
+    if ((int)$product['old_price'] <= (int)$product['price']) {
+        continue;
+    }
+
+    $product['image'] = null;
+    if (product_image_path($product) === null) {
+        continue;
+    }
+
+    $featuredProducts[] = $product;
+    if (count($featuredProducts) === 5) {
+        break;
+    }
+}
 $row = function ($heading, $products, $link) {
     echo '<section class="band rv"><h2><a href="' . e($link) . '">' . e($heading) . ' ›</a></h2><div class="rowwrap"><div class="row">';
     foreach ($products as $product) {
@@ -35,10 +52,60 @@ $cards = function ($list) use ($cardTileProducts) {
     echo '</div>';
 };
 ?>
+<section class="shop-hero" aria-labelledby="shop-hero-title">
+  <div class="shop-hero__copy">
+    <p class="shop-hero__eyebrow"><span aria-hidden="true">●</span> MUA SẮM DỄ DÀNG CÙNG EZYBUY</p>
+    <h1 id="shop-hero-title">Món bạn cần.<br><span>Giá tốt mỗi ngày.</span></h1>
+    <p class="shop-hero__description">Khám phá sản phẩm cho cuộc sống hằng ngày, chọn món yêu thích và đặt hàng chỉ với vài bước.</p>
+    <div class="shop-hero__actions">
+      <a class="btn" href="index.php?all=1">Khám phá sản phẩm <span aria-hidden="true">→</span></a>
+      <a class="shop-hero__secondary" href="index.php?sort=hot">Xem hàng bán chạy</a>
+    </div>
+    <p class="shop-hero__shipping"><span aria-hidden="true">✦</span> Miễn phí giao tiêu chuẩn cho đơn từ <?= money(1000000) ?></p>
+  </div>
+  <?php if ($featuredProducts): ?>
+    <div class="shop-hero__carousel" data-home-carousel aria-label="Sản phẩm đang giảm giá">
+      <div class="shop-hero__slides">
+        <?php foreach ($featuredProducts as $index => $product): ?>
+          <?php $discountPercent = (int)round(100 - (int)$product['price'] * 100 / (int)$product['old_price']); ?>
+          <?php $saleEnd = product_sale_end_at($product); $serverNow = (int)floor(microtime(true) * 1000); ?>
+          <a class="shop-hero__feature" data-home-slide href="product.php?id=<?= (int)$product['id'] ?>" aria-label="Giảm <?= $discountPercent ?> phần trăm, xem <?= e($product['name']) ?>" <?= $index > 0 ? 'hidden' : '' ?>>
+            <span class="shop-hero__feature-label">GIẢM <?= $discountPercent ?>%</span>
+            <div class="shop-hero__product-image"><?= pic($product) ?></div>
+            <div class="shop-hero__product-info">
+              <span><small><?= e($product['category']) ?></small><strong><?= e($product['name']) ?></strong></span>
+              <span class="shop-hero__price"><strong><?= money($product['price']) ?></strong><s><?= money($product['old_price']) ?></s></span>
+            </div>
+            <?php if ($saleEnd !== null): ?>
+              <div class="shop-hero__sale-countdown">
+                <span class="cd" data-sale-end="<?= $saleEnd->getTimestamp() * 1000 ?>" data-server-now="<?= $serverNow ?>" data-expiry-label="<?= e($saleEnd->format('d/m/Y H:i')) ?>">Đang tải đồng hồ sale…</span>
+                <time datetime="<?= e($saleEnd->format(DateTimeInterface::ATOM)) ?>">Kết thúc <?= e($saleEnd->format('d/m/Y H:i')) ?></time>
+              </div>
+            <?php endif; ?>
+          </a>
+        <?php endforeach; ?>
+      </div>
+      <?php if (count($featuredProducts) > 1): ?>
+        <div class="shop-hero__controls" aria-label="Điều khiển sản phẩm nổi bật">
+          <button type="button" data-home-prev aria-label="Sản phẩm trước">‹</button>
+          <div class="shop-hero__dots">
+            <?php foreach ($featuredProducts as $index => $product): ?>
+              <button type="button" data-home-dot="<?= $index ?>" aria-label="Xem sản phẩm ưu đãi <?= $index + 1 ?>" <?= $index === 0 ? 'aria-current="true"' : '' ?>></button>
+            <?php endforeach; ?>
+          </div>
+          <button type="button" data-home-next aria-label="Sản phẩm tiếp theo">›</button>
+        </div>
+      <?php endif; ?>
+    </div>
+  <?php else: ?>
+    <div class="shop-hero__decoration" aria-hidden="true">🛍️</div>
+  <?php endif; ?>
+</section>
+<?php $row('Khách hàng lựa chọn nhiều', $homeData['rows']['bestsellers'], '?sort=hot'); ?>
 <div class="rowwrap"><div class="promos">
   <?php foreach ($promos as $promo): ?>
   <?php $promoCategory = $promo[3]['cat'] ?? ''; $promoProduct = $promoCategory !== '' ? ($homeData['bestProductsByCategory'][$promoCategory] ?? null) : ($homeData['homeProducts'][0] ?? null); ?>
-  <a class="promo" href="?<?= e(http_build_query($promo[3])) ?>"><span>Săn deal sớm ngay</span><h3><?= e($promo[0]) ?><br><?= e($promo[1]) ?></h3><div class="art"><?php if ($promoProduct) echo pic($promoProduct); else echo e($promo[2]); ?></div></a>
+  <a class="promo" href="?<?= e(http_build_query($promo[3])) ?>"><span><?= e($promo[0]) ?></span><h3><?= e($promo[1]) ?></h3><div class="art"><?php if ($promoProduct) echo pic($promoProduct); else echo e($promo[2]); ?></div><span class="promo__cta">Khám phá <span aria-hidden="true">→</span></span></a>
   <?php endforeach; ?>
 </div><button class="nx" aria-label="Tiếp">›</button></div>
 <?php
@@ -48,12 +115,11 @@ foreach ($CATS as $name => $icon) {
     echo '<a class="ctile" href="?cat=' . urlencode($name) . '"><span class="catphoto">' . ($categoryProduct ? pic($categoryProduct) : e($icon)) . '</span><b>' . e($name) . '</b><small>' . ($homeData['categoryCounts'][$name] ?? 0) . ' sản phẩm</small></a>';
 }
 echo '</div></section>';
-$row('Ưu đãi hàng mới về', $homeData['rows']['latest'], '?all=1');
+$row('Sản phẩm mới về', $homeData['rows']['latest'], '?all=1');
 $cards(array_slice($cardsData, 0, 4));
-$row('Ưu đãi đồ chơi & trò chơi', $homeData['rows']['toys'], '?cat=' . urlencode('Đồ chơi'));
-$row('Quà tặng sớm cho mùa lễ hội', $homeData['rows']['discounts'], '?all=1');
+$row('Khám phá đồ chơi & trò chơi', $homeData['rows']['toys'], '?cat=' . urlencode('Đồ chơi'));
+$row('Sản phẩm đang có giá ưu đãi', $homeData['rows']['discounts'], '?all=1');
 $cards(array_slice($cardsData, 4));
-$row('Sản phẩm bán chạy nhất', $homeData['rows']['bestsellers'], '?sort=hot');
 foreach ($categorySections as $section) {
     $row($section['title'], $section['products'], '?cat=' . urlencode($section['category']));
 }

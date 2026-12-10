@@ -12,7 +12,7 @@ final class ProductModel
         $statement->execute([$id]);
         $product = $statement->fetch();
 
-        return $product ?: null;
+        return $product ? product_apply_sale_expiry($product) : null;
     }
 
     public function findRelated(string $category, int $excludeId): array
@@ -22,12 +22,12 @@ final class ProductModel
         );
         $statement->execute([$category, $excludeId]);
 
-        return $statement->fetchAll();
+        return array_map('product_apply_sale_expiry', $statement->fetchAll());
     }
 
     public function searchSuggestions(string $query, string $category): array
     {
-        $sql = 'SELECT id, name, category, price FROM products WHERE name LIKE ?';
+        $sql = 'SELECT id, name, category, price, old_price, sale_ends_at FROM products WHERE name LIKE ?';
         $parameters = ['%' . $query . '%'];
 
         if ($category !== '') {
@@ -43,12 +43,24 @@ final class ProductModel
 
         if (!$items && $category !== '') {
             $statement = $this->db->prepare(
-                'SELECT id, name, category, price FROM products WHERE name LIKE ? ORDER BY sold DESC, id DESC LIMIT 8'
+                'SELECT id, name, category, price, old_price, sale_ends_at FROM products '
+                . 'WHERE name LIKE ? ORDER BY sold DESC, id DESC LIMIT 8'
             );
             $statement->execute(['%' . $query . '%']);
             $items = $statement->fetchAll();
             $fallback = (bool)$items;
         }
+
+        $items = array_map(static function (array $product): array {
+            $product = product_apply_sale_expiry($product);
+
+            return [
+                'id' => (int)$product['id'],
+                'name' => $product['name'],
+                'category' => $product['category'],
+                'price' => (int)$product['price'],
+            ];
+        }, $items);
 
         return ['items' => $items, 'fallback' => $fallback];
     }

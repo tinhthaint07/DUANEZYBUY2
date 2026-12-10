@@ -317,11 +317,45 @@ if ($db->query("PRAGMA user_version")->fetchColumn() < 9) {
     }
     $db->exec("PRAGMA user_version=9");
 }
+if ($db->query("PRAGMA user_version")->fetchColumn() < 10) {
+    $productColumns = $db->query('PRAGMA table_info(products)')->fetchAll(PDO::FETCH_COLUMN, 1);
+    if (!in_array('sale_ends_at', $productColumns, true)) {
+        $db->exec("ALTER TABLE products ADD COLUMN sale_ends_at TEXT");
+    }
+    $db->exec("PRAGMA user_version=10");
+}
 }
 $CATS = ['Điện tử'=>'🎧','Máy tính'=>'💻','Thời trang'=>'👕','Làm đẹp'=>'💄','Gia dụng'=>'🍳','Nội thất'=>'🛋️','Thực phẩm'=>'🍯','Sách'=>'📚','Văn phòng'=>'🪑','Thể thao'=>'🏋️','Du lịch & Dã ngoại'=>'⛺','Mẹ & Bé'=>'🍼','Đồ chơi'=>'🧸','Thú cưng'=>'🐕','Sức khỏe'=>'💊','Ô tô & Xe máy'=>'🚗','Nhạc cụ'=>'🎸','Game & Giải trí'=>'🎮','Vườn & Cây cảnh'=>'🪴','Dụng cụ & Sửa chữa'=>'🔧','Trang sức'=>'💍'];
 
 function e($s) { return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'); }
 function money($n) { return number_format($n, 0, ',', '.') . ' ₫'; }
+function product_sale_end_at(array $product): ?DateTimeImmutable {
+    if ((int)($product['old_price'] ?? 0) <= (int)($product['price'] ?? 0)
+        || !is_string($product['sale_ends_at'] ?? null)
+        || trim($product['sale_ends_at']) === '') {
+        return null;
+    }
+
+    $timezone = new DateTimeZone('Asia/Ho_Chi_Minh');
+    $saleEnd = DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', $product['sale_ends_at'], $timezone);
+    $errors = DateTimeImmutable::getLastErrors();
+    if ($saleEnd === false || ($errors !== false && ($errors['warning_count'] || $errors['error_count']))) {
+        throw new UnexpectedValueException('Product sale end time is not a valid Vietnam-local datetime.');
+    }
+
+    return $saleEnd;
+}
+function product_apply_sale_expiry(array $product, ?DateTimeImmutable $now = null): array {
+    $saleEnd = product_sale_end_at($product);
+    $now = $now ?? new DateTimeImmutable('now', new DateTimeZone('Asia/Ho_Chi_Minh'));
+    if ($saleEnd !== null && $saleEnd <= $now) {
+        $product['price'] = (int)$product['old_price'];
+        $product['old_price'] = 0;
+        $product['sale_ends_at'] = null;
+    }
+
+    return $product;
+}
 function normalize_vietnamese_text($text) {
     $text = mb_strtolower(trim($text), 'UTF-8');
     $text = preg_replace('/[^\p{L}\p{N}\s]+/u', ' ', $text);
@@ -387,8 +421,10 @@ function cart_count() { return array_sum($_SESSION['cart'] ?? []); }
 function asset($f) { return "assets/$f?v=" . filemtime(__DIR__ . "/assets/$f"); }
 
 function card($p, $i = 0) {
-    $sale = $p['old_price'] ? '<span class="badge">-' . round(100 - $p['price'] * 100 / $p['old_price']) . '%</span>' : '';
-    $old = $p['old_price'] ? '<s>' . money($p['old_price']) . '</s>' : '';
+    $p = product_apply_sale_expiry($p);
+    $hasSale = (int)$p['old_price'] > (int)$p['price'];
+    $sale = $hasSale ? '<span class="badge">-' . round(100 - $p['price'] * 100 / $p['old_price']) . '%</span>' : '';
+    $old = $hasSale ? '<s>' . money($p['old_price']) . '</s>' : '';
     $u = 'product.php?id=' . $p['id'];
     echo '<article class="card rv" style="--i:' . ($i % 12) . '">' . $sale
         . '<a class="pic" href="' . $u . '">' . pic($p) . '</a>'
@@ -399,9 +435,19 @@ function card($p, $i = 0) {
 }
 
 function mini($p) {
-    $off = $p['old_price'] ? round(100 - $p['price'] * 100 / $p['old_price']) : 0;
+    $p = product_apply_sale_expiry($p);
+    $hasSale = (int)$p['old_price'] > (int)$p['price'];
+    $off = $hasSale ? round(100 - $p['price'] * 100 / $p['old_price']) : 0;
+    $saleEnd = product_sale_end_at($p);
+    $saleClock = '';
+    if ($saleEnd !== null) {
+        $saleClock = '<span class="cd" data-sale-end="' . ($saleEnd->getTimestamp() * 1000)
+            . '" data-server-now="' . (int)floor(microtime(true) * 1000)
+            . '" data-expiry-label="' . e($saleEnd->format('d/m/Y H:i')) . '">'
+            . 'Kết thúc ' . e($saleEnd->format('d/m/Y H:i')) . '</span>';
+    }
     echo '<a class="mini" href="product.php?id=' . $p['id'] . '"><div class="pic">' . pic($p) . '</div><h4>' . e($p['name']) . '</h4>'
-        . '<div class="tag">' . ($off ? '<b>Giảm ' . $off . '%</b><span>Kết thúc sau <i class="cd">--:--:--</i></span>' : '<span>Đã bán ' . number_format($p['sold'], 0, ',', '.') . '</span>') . '</div>'
+        . '<div class="tag">' . ($off ? '<b>Giảm ' . $off . '%</b>' . ($saleClock ?: '<span>Ưu đãi</span>') : '<span>Đã bán ' . number_format($p['sold'], 0, ',', '.') . '</span>') . '</div>'
         . '<div class="price">' . money($p['price']) . '</div>' . ($off ? '<s>' . money($p['old_price']) . '</s>' : '') . '</a>';
 }
 

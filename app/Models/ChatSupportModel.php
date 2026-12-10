@@ -8,21 +8,25 @@ final class ChatSupportModel
 
     public function discountedProducts(int $limit = 4): array
     {
+        $now = (new DateTimeImmutable('now', new DateTimeZone('Asia/Ho_Chi_Minh')))->format('Y-m-d H:i:s');
+
         return $this->fetchProducts(
-            'SELECT id,name,price FROM products WHERE old_price > 0 '
+            'SELECT * FROM products WHERE old_price > price '
+            . 'AND (sale_ends_at IS NULL OR sale_ends_at > ?) '
             . 'ORDER BY (old_price-price)*100.0/old_price DESC',
-            $limit
+            $limit,
+            [$now]
         );
     }
 
     public function bestSellingProducts(int $limit = 4): array
     {
-        return $this->fetchProducts('SELECT id,name,price FROM products ORDER BY sold DESC', $limit);
+        return $this->fetchProducts('SELECT * FROM products ORDER BY sold DESC', $limit);
     }
 
     public function newestProducts(int $limit = 4): array
     {
-        return $this->fetchProducts('SELECT id,name,price FROM products ORDER BY id DESC', $limit);
+        return $this->fetchProducts('SELECT * FROM products ORDER BY id DESC', $limit);
     }
 
     public function orderForUser(int $orderId, int $userId): array|false
@@ -48,17 +52,26 @@ final class ChatSupportModel
 
     public function searchableProducts(): array
     {
-        return $this->db->query(
-            'SELECT id,name,category,price,old_price,description,sold FROM products'
-        )->fetchAll();
+        return array_map(
+            'product_apply_sale_expiry',
+            $this->db->query('SELECT * FROM products')->fetchAll()
+        );
     }
 
-    private function fetchProducts(string $sql, int $limit): array
+    private function fetchProducts(string $sql, int $limit, array $parameters = []): array
     {
         $sql .= ' LIMIT ' . max(1, min(10, $limit));
         $statement = $this->db->prepare($sql);
-        $statement->execute();
+        $statement->execute($parameters);
 
-        return $statement->fetchAll();
+        $products = array_map('product_apply_sale_expiry', $statement->fetchAll());
+
+        return array_map(static function (array $product): array {
+            return [
+                'id' => (int)$product['id'],
+                'name' => $product['name'],
+                'price' => (int)$product['price'],
+            ];
+        }, $products);
     }
 }

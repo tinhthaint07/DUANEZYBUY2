@@ -4,8 +4,9 @@
 
 1. Khởi động MySQL trong XAMPP.
 2. Import `database/schema.sql` bằng phpMyAdmin hoặc MySQL client để tạo cấu trúc CSDL.
-3. Nếu cần giữ dữ liệu hiện có, đặt các biến môi trường `DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASS` trỏ đến CSDL mới rồi chạy `php database/migrate_sqlite.php` từ Terminal. Lệnh này chỉ nhập dữ liệu từ `ezybuy.db`; không xóa hoặc sửa CSDL SQLite gốc. Chỉ chạy một lần trên CSDL MySQL trống.
-4. Cấu hình Apache/PHP với cùng các biến môi trường. Mặc định ứng dụng dùng `127.0.0.1`, CSDL `ezybuy`, tài khoản `root` và mật khẩu rỗng (thiết lập mặc định thường dùng của XAMPP).
+3. Nếu CSDL MySQL đã được tạo từ schema cũ, chạy `php database/migrate_sale_deadlines.php` để bổ sung hạn sale cho sản phẩm. Lệnh có thể chạy lại an toàn.
+4. Nếu cần giữ dữ liệu hiện có, đặt các biến môi trường `DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASS` trỏ đến CSDL mới rồi chạy `php database/migrate_sqlite.php` từ Terminal. Lệnh này chỉ nhập dữ liệu từ `ezybuy.db`; không xóa hoặc sửa CSDL SQLite gốc. Chỉ chạy một lần trên CSDL MySQL trống.
+5. Cấu hình Apache/PHP với cùng các biến môi trường. Mặc định ứng dụng dùng `127.0.0.1`, CSDL `ezybuy`, tài khoản `root` và mật khẩu rỗng (thiết lập mặc định thường dùng của XAMPP).
 
 Yêu cầu PHP 8+ với extension `pdo_mysql`. Chạy qua Apache trong XAMPP hoặc dùng `php -S localhost:8000` từ thư mục dự án sau khi Apache/MySQL đã được cấu hình. Truy cập `http://localhost:8000`.
 

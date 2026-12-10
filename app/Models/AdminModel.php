@@ -47,13 +47,14 @@ final class AdminModel
     public function createProduct(array $product): void
     {
         $this->db->prepare(
-            'INSERT INTO products(name,category,price,old_price,icon,description,rating,sold,image) '
-            . 'VALUES(?,?,?,?,?,?,?,?,NULL)'
+            'INSERT INTO products(name,category,price,old_price,sale_ends_at,icon,description,rating,sold,image) '
+            . 'VALUES(?,?,?,?,?,?,?,?,?,NULL)'
         )->execute([
             $product['name'],
             $product['category'],
             $product['price'],
             $product['old_price'],
+            $product['sale_ends_at'],
             $product['icon'],
             $product['description'],
             $product['rating'],
@@ -64,12 +65,13 @@ final class AdminModel
     public function updateProduct(int $id, array $product): void
     {
         $this->db->prepare(
-            'UPDATE products SET name=?,category=?,price=?,old_price=?,icon=?,description=?,rating=?,sold=? WHERE id=?'
+            'UPDATE products SET name=?,category=?,price=?,old_price=?,sale_ends_at=?,icon=?,description=?,rating=?,sold=? WHERE id=?'
         )->execute([
             $product['name'],
             $product['category'],
             $product['price'],
             $product['old_price'],
+            $product['sale_ends_at'],
             $product['icon'],
             $product['description'],
             $product['rating'],
@@ -82,13 +84,16 @@ final class AdminModel
     {
         $statement = $this->db->prepare('SELECT * FROM products WHERE id = ?');
         $statement->execute([$id]);
+        $product = $statement->fetch();
 
-        return $statement->fetch();
+        return $product ? product_apply_sale_expiry($product) : false;
     }
 
     public function products(): array
     {
-        return $this->db->query('SELECT * FROM products ORDER BY id DESC')->fetchAll();
+        $products = $this->db->query('SELECT * FROM products ORDER BY id DESC')->fetchAll();
+
+        return array_map('product_apply_sale_expiry', $products);
     }
 
     public function recentOrders(): array

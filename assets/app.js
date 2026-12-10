@@ -299,14 +299,77 @@
   }, { passive: true });
   up.onclick = () => scrollTo({ top: 0 });
 
-  // Đếm ngược Flash Sale đến hết ngày
-  const cds = $$('.cd');
+  const homeCarousel = $('[data-home-carousel]');
+  if (homeCarousel) {
+    const slides = $$('[data-home-slide]', homeCarousel);
+    const dots = $$('[data-home-dot]', homeCarousel);
+    let activeSlide = 0, autoplay, hovered = false, focused = false;
+    const stopAutoplay = () => {
+      clearInterval(autoplay);
+      autoplay = null;
+    };
+    const showSlide = index => {
+      activeSlide = (index + slides.length) % slides.length;
+      slides.forEach((slide, i) => { slide.hidden = i !== activeSlide; });
+      dots.forEach((dot, i) => {
+        if (i === activeSlide) dot.setAttribute('aria-current', 'true');
+        else dot.removeAttribute('aria-current');
+      });
+    };
+    const startAutoplay = () => {
+      stopAutoplay();
+      if (calm || document.hidden || hovered || focused || slides.length < 2) return;
+      autoplay = setInterval(() => showSlide(activeSlide + 1), 5000);
+    };
+
+    $('[data-home-prev]', homeCarousel)?.addEventListener('click', () => showSlide(activeSlide - 1));
+    $('[data-home-next]', homeCarousel)?.addEventListener('click', () => showSlide(activeSlide + 1));
+    dots.forEach((dot, index) => dot.addEventListener('click', () => showSlide(index)));
+    homeCarousel.addEventListener('mouseenter', () => { hovered = true; stopAutoplay(); });
+    homeCarousel.addEventListener('mouseleave', () => { hovered = false; startAutoplay(); });
+    homeCarousel.addEventListener('focusin', () => { focused = true; stopAutoplay(); });
+    homeCarousel.addEventListener('focusout', event => {
+      if (!homeCarousel.contains(event.relatedTarget)) {
+        focused = false;
+        startAutoplay();
+      }
+    });
+    document.addEventListener('visibilitychange', startAutoplay);
+    startAutoplay();
+  }
+
+  // Sale timers use server timestamps and a monotonic client clock.
+  const cds = $$('.cd[data-sale-end][data-server-now]');
   if (cds.length) {
+    const clocks = cds.map(element => {
+      const end = Number(element.dataset.saleEnd);
+      const serverNow = Number(element.dataset.serverNow);
+      if (!Number.isFinite(end) || !Number.isFinite(serverNow)) {
+        throw new Error('Invalid sale countdown timestamp.');
+      }
+      return { element, end, serverNow };
+    });
+    const startedAt = performance.now();
+    let reloadTimer;
     const run = () => {
-      const n = new Date(), e = new Date(n); e.setHours(23, 59, 59, 999);
-      const s = Math.max(0, (e - n) / 1000 | 0);
-      const t = [s / 3600 | 0, s / 60 % 60 | 0, s % 60].map(v => String(v).padStart(2, '0')).join(':');
-      cds.forEach(c => c.textContent = t);
+      const elapsed = performance.now() - startedAt;
+      let expired = false;
+      clocks.forEach(({ element, end, serverNow }) => {
+        const remaining = Math.ceil((end - serverNow - elapsed) / 1000);
+        if (remaining <= 0) {
+          element.textContent = 'Đã kết thúc';
+          expired = true;
+          return;
+        }
+
+        const days = Math.floor(remaining / 86400);
+        const hours = Math.floor(remaining / 3600) % 24;
+        const minutes = Math.floor(remaining / 60) % 60;
+        const seconds = remaining % 60;
+        const time = [hours, minutes, seconds].map(value => String(value).padStart(2, '0')).join(':');
+        element.textContent = `Còn ${days ? `${days} ngày ` : ''}${time} · đến ${element.dataset.expiryLabel}`;
+      });
+      if (expired && !reloadTimer) reloadTimer = setTimeout(() => location.reload(), 1500);
     };
     run(); setInterval(run, 1000);
   }

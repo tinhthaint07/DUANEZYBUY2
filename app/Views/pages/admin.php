@@ -88,6 +88,11 @@
           </div>
         </div>
         <div class="admin-field">
+          <label for="product-sale-ends-at">Kết thúc ưu đãi (giờ Việt Nam)</label>
+          <input id="product-sale-ends-at" type="datetime-local" name="sale_ends_at" min="<?= e($saleMinDate) ?>" value="<?= e($edit && !empty($edit['sale_ends_at']) ? str_replace(' ', 'T', substr($edit['sale_ends_at'], 0, 16)) : '') ?>">
+          <small>Nhập hạn để bật đồng hồ đếm ngược; bỏ trống nếu ưu đãi không có thời hạn.</small>
+        </div>
+        <div class="admin-field">
           <label for="product-description">Mô tả</label>
           <textarea id="product-description" name="description" placeholder="Mô tả ngắn về sản phẩm"><?= e($edit['description'] ?? '') ?></textarea>
         </div>
