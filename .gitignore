@@ -1,2 +1,7 @@
-/ezybuy.db-shm
-/ezybuy.db-wal
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.sqlite-*
+/DUANEZYBUY2/

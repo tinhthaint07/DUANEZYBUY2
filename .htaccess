@@ -1,0 +1,10 @@
+Options -Indexes
+
+<FilesMatch "(?i)(^\.|\.db(?:[-.].*)?$|\.sqlite3?(?:[-.].*)?$)">
+    Require all denied
+</FilesMatch>
+
+RewriteEngine On
+RewriteRule ^database(?:/|$) - [F,L]
+RewriteRule ^DUANEZYBUY2(?:/|$) - [F,L]
+RewriteRule (^|/)\. - [F,L]

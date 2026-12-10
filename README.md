@@ -11,6 +11,8 @@ Yêu cầu PHP 8+ với extension `pdo_mysql`. Chạy qua Apache trong XAMPP ho�
 
 Lớp kết nối CSDL nằm trong `app/Models/Database.php`; cấu trúc bảng MySQL được khai báo tại `database/schema.sql`. Mã SQLite cũ chỉ được giữ để hỗ trợ đọc dữ liệu khi di chuyển, không còn là CSDL mặc định của ứng dụng.
 
+Khi chạy bằng Apache, cần bật `AllowOverride All` để áp dụng `.htaccess`: file này tắt liệt kê thư mục, chặn truy cập trực tiếp file SQLite, thư mục chứa schema và thư mục dự án cũ lồng bên trong. Các file CSDL SQLite và bản sao dự án cũ được Git bỏ qua; bản sao cũ vẫn được giữ trên máy để tránh xóa nhầm dữ liệu. PHP built-in server (`php -S`) không áp dụng `.htaccess`; chỉ dùng nó trên máy cá nhân, không mở cổng ra mạng.
+
 ## Cấu trúc MVC
 
 - `app/Controllers/`: nhận yêu cầu và điều phối trang chủ, sản phẩm, tài khoản, đăng nhập, giỏ hàng, thanh toán, quản trị, quản lý ảnh và hỗ trợ chat.
