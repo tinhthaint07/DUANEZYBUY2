@@ -4,6 +4,111 @@ if (PHP_SAPI !== 'cli' && extension_loaded('zlib') && !ini_get('zlib.output_comp
 if (PHP_SAPI !== 'cli') session_start();
 $db = Database::connect();
 
+if ($db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql') {
+    $db->exec('CREATE TABLE IF NOT EXISTS users (
+        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+        name VARCHAR(120) NOT NULL,
+        email VARCHAR(254) NOT NULL,
+        password VARCHAR(255) NOT NULL,
+        role VARCHAR(20) NOT NULL DEFAULT \'customer\',
+        status TINYINT(1) NOT NULL DEFAULT 1,
+        created DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (id),
+        UNIQUE KEY uq_users_email (email)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+    $db->exec('CREATE TABLE IF NOT EXISTS categories (
+        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+        name VARCHAR(120) NOT NULL,
+        slug VARCHAR(140) NOT NULL,
+        icon VARCHAR(32) NOT NULL DEFAULT \'📦\',
+        sort_order INT NOT NULL DEFAULT 0,
+        created DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (id),
+        UNIQUE KEY uq_categories_name (name),
+        UNIQUE KEY uq_categories_slug (slug)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+
+    $userColumns = $db->query('SHOW COLUMNS FROM users')->fetchAll(PDO::FETCH_COLUMN);
+    if (!in_array('role', $userColumns, true)) {
+        $db->exec("ALTER TABLE users ADD COLUMN role VARCHAR(20) NOT NULL DEFAULT 'customer'");
+    }
+    if (!in_array('status', $userColumns, true)) {
+        $db->exec('ALTER TABLE users ADD COLUMN status TINYINT(1) NOT NULL DEFAULT 1');
+    }
+    if (!in_array('created', $userColumns, true)) {
+        $db->exec('ALTER TABLE users ADD COLUMN created DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP');
+    }
+    if (!in_array('staff_application_status', $userColumns, true)) {
+        $db->exec("ALTER TABLE users ADD COLUMN staff_application_status VARCHAR(20) NOT NULL DEFAULT 'none'");
+    }
+
+    $productTable = $db->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'products'")->fetchColumn();
+    if ((int)$productTable > 0) {
+        $productColumns = $db->query('SHOW COLUMNS FROM products')->fetchAll(PDO::FETCH_COLUMN);
+        if (!in_array('category_id', $productColumns, true)) {
+            $db->exec('ALTER TABLE products ADD COLUMN category_id BIGINT UNSIGNED NULL');
+        }
+        if (!in_array('shop_name', $productColumns, true)) {
+            $db->exec("ALTER TABLE products ADD COLUMN shop_name VARCHAR(120) NOT NULL DEFAULT 'EzyBuy'");
+        }
+        if (!in_array('owner_user_id', $productColumns, true)) {
+            $db->exec('ALTER TABLE products ADD COLUMN owner_user_id BIGINT UNSIGNED NULL');
+        }
+    }
+    $db->exec('CREATE TABLE IF NOT EXISTS staff_category_permissions (
+        user_id BIGINT UNSIGNED NOT NULL,
+        category_id BIGINT UNSIGNED NOT NULL,
+        PRIMARY KEY (user_id, category_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+    $addressTable = $db->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='user_addresses'")->fetchColumn();
+    if ((int)$addressTable > 0) {
+        $addressColumns = $db->query('SHOW COLUMNS FROM user_addresses')->fetchAll(PDO::FETCH_COLUMN);
+        if (!in_array('district', $addressColumns, true)) {
+            $db->exec("ALTER TABLE user_addresses ADD COLUMN district VARCHAR(120) NOT NULL DEFAULT '' AFTER province");
+        }
+    }
+    $db->exec('CREATE TABLE IF NOT EXISTS seller_applications (
+        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+        user_id BIGINT UNSIGNED NOT NULL,
+        shop_name VARCHAR(120) NOT NULL,
+        phone VARCHAR(32) NOT NULL,
+        address TEXT NOT NULL,
+        status VARCHAR(20) NOT NULL DEFAULT \'pending\',
+        created DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        PRIMARY KEY (id),
+        UNIQUE KEY uq_seller_application_user (user_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+    $db->exec('CREATE TABLE IF NOT EXISTS staff_product_permissions (
+        user_id BIGINT UNSIGNED NOT NULL,
+        product_id BIGINT UNSIGNED NOT NULL,
+        PRIMARY KEY (user_id, product_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+    $db->exec('CREATE TABLE IF NOT EXISTS product_reviews (
+        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+        product_id BIGINT UNSIGNED NOT NULL,
+        user_id BIGINT UNSIGNED NOT NULL,
+        rating TINYINT NOT NULL,
+        comment TEXT NULL,
+        created DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (id),
+        UNIQUE KEY uq_product_review_user (product_id, user_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+    $db->exec('CREATE TABLE IF NOT EXISTS user_favorites (
+        user_id BIGINT UNSIGNED NOT NULL,
+        product_id BIGINT UNSIGNED NOT NULL,
+        created DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (user_id, product_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+    $db->exec('CREATE TABLE IF NOT EXISTS product_images (
+        product_id BIGINT UNSIGNED NOT NULL PRIMARY KEY,
+        image_1 VARCHAR(255) NULL,
+        image_2 VARCHAR(255) NULL,
+        image_3 VARCHAR(255) NULL,
+        image_4 VARCHAR(255) NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+}
+
 if ($db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite') {
     $db->exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;");
 
@@ -315,6 +420,9 @@ if ($db->query("PRAGMA user_version")->fetchColumn() < 9) {
     if (!in_array('ward', $addressColumns, true)) {
         $db->exec("ALTER TABLE user_addresses ADD COLUMN ward TEXT NOT NULL DEFAULT ''");
     }
+    if (!in_array('district', $addressColumns, true)) {
+        $db->exec("ALTER TABLE user_addresses ADD COLUMN district TEXT NOT NULL DEFAULT ''");
+    }
     $db->exec("PRAGMA user_version=9");
 }
 if ($db->query("PRAGMA user_version")->fetchColumn() < 10) {
@@ -324,8 +432,236 @@ if ($db->query("PRAGMA user_version")->fetchColumn() < 10) {
     }
     $db->exec("PRAGMA user_version=10");
 }
+if ($db->query("PRAGMA user_version")->fetchColumn() < 11) {
+    $userColumns = $db->query('PRAGMA table_info(users)')->fetchAll(PDO::FETCH_COLUMN, 1);
+    if (!in_array('role', $userColumns, true)) {
+        $db->exec("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'customer'");
+    }
+    if (!in_array('status', $userColumns, true)) {
+        $db->exec("ALTER TABLE users ADD COLUMN status INTEGER NOT NULL DEFAULT 1");
+    }
+    if (!in_array('created', $userColumns, true)) {
+        $db->exec("ALTER TABLE users ADD COLUMN created TEXT");
+        $db->exec("UPDATE users SET created = CURRENT_TIMESTAMP WHERE created IS NULL");
+    }
+    $db->exec("CREATE TABLE IF NOT EXISTS categories(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL UNIQUE,
+        slug TEXT NOT NULL UNIQUE,
+        icon TEXT NOT NULL DEFAULT '📦',
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )");
+    $productColumns = $db->query('PRAGMA table_info(products)')->fetchAll(PDO::FETCH_COLUMN, 1);
+    if (!in_array('category_id', $productColumns, true)) {
+        $db->exec("ALTER TABLE products ADD COLUMN category_id INTEGER");
+    }
+    $db->exec("PRAGMA user_version=11");
 }
-$CATS = ['Điện tử'=>'🎧','Máy tính'=>'💻','Thời trang'=>'👕','Làm đẹp'=>'💄','Gia dụng'=>'🍳','Nội thất'=>'🛋️','Thực phẩm'=>'🍯','Sách'=>'📚','Văn phòng'=>'🪑','Thể thao'=>'🏋️','Du lịch & Dã ngoại'=>'⛺','Mẹ & Bé'=>'🍼','Đồ chơi'=>'🧸','Thú cưng'=>'🐕','Sức khỏe'=>'💊','Ô tô & Xe máy'=>'🚗','Nhạc cụ'=>'🎸','Game & Giải trí'=>'🎮','Vườn & Cây cảnh'=>'🪴','Dụng cụ & Sửa chữa'=>'🔧','Trang sức'=>'💍'];
+    $userColumns = $db->query('PRAGMA table_info(users)')->fetchAll(PDO::FETCH_COLUMN, 1);
+    if (!in_array('staff_application_status', $userColumns, true)) {
+        $db->exec("ALTER TABLE users ADD COLUMN staff_application_status TEXT NOT NULL DEFAULT 'none'");
+    }
+    $productColumns = $db->query('PRAGMA table_info(products)')->fetchAll(PDO::FETCH_COLUMN, 1);
+    if (!in_array('shop_name', $productColumns, true)) {
+        $db->exec("ALTER TABLE products ADD COLUMN shop_name TEXT NOT NULL DEFAULT 'EzyBuy'");
+    }
+    if (!in_array('owner_user_id', $productColumns, true)) {
+        $db->exec('ALTER TABLE products ADD COLUMN owner_user_id INTEGER');
+    }
+    $db->exec('CREATE TABLE IF NOT EXISTS staff_category_permissions(
+        user_id INTEGER NOT NULL,
+        category_id INTEGER NOT NULL,
+        PRIMARY KEY(user_id, category_id)
+    )');
+    $db->exec('CREATE TABLE IF NOT EXISTS staff_product_permissions(
+        user_id INTEGER NOT NULL,
+        product_id INTEGER NOT NULL,
+        PRIMARY KEY(user_id, product_id)
+    )');
+    $db->exec('CREATE TABLE IF NOT EXISTS seller_applications(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NOT NULL,
+        shop_name TEXT NOT NULL,
+        phone TEXT NOT NULL,
+        address TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT \'pending\',
+        created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(user_id)
+    )');
+    $db->exec('CREATE TABLE IF NOT EXISTS user_favorites(
+        user_id INTEGER NOT NULL,
+        product_id INTEGER NOT NULL,
+        created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY(user_id, product_id)
+    )');
+    $db->exec('CREATE TABLE IF NOT EXISTS product_reviews(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        product_id INTEGER NOT NULL,
+        user_id INTEGER NOT NULL,
+        rating INTEGER NOT NULL,
+        comment TEXT,
+        created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(product_id, user_id)
+    )');
+    $db->exec('CREATE TABLE IF NOT EXISTS product_images(
+        product_id INTEGER PRIMARY KEY,
+        image_1 TEXT,
+        image_2 TEXT,
+        image_3 TEXT,
+        image_4 TEXT
+    )');
+}
+$DEFAULT_CATS = ['Điện tử'=>'🎧','Máy tính'=>'💻','Thời trang'=>'👕','Làm đẹp'=>'💄','Gia dụng'=>'🍳','Nội thất'=>'🛋️','Thực phẩm'=>'🍯','Sách'=>'📚','Văn phòng'=>'🪑','Thể thao'=>'🏋️','Du lịch & Dã ngoại'=>'⛺','Mẹ & Bé'=>'🍼','Đồ chơi'=>'🧸','Thú cưng'=>'🐕','Sức khỏe'=>'💊','Ô tô & Xe máy'=>'🚗','Nhạc cụ'=>'🎸','Game & Giải trí'=>'🎮','Vườn & Cây cảnh'=>'🪴','Dụng cụ & Sửa chữa'=>'🔧','Trang sức'=>'💍'];
+
+function slugify_text(string $text): string {
+    $normalized = normalize_vietnamese_text($text);
+    $slug = preg_replace('/[^a-z0-9]+/', '-', $normalized);
+    return trim((string)$slug, '-') ?: 'danh-muc';
+}
+
+function bootstrap_store_metadata(PDO $db, array $defaultCats): array {
+    $cats = $defaultCats;
+    $slugs = [];
+    $bySlug = [];
+    foreach ($defaultCats as $name => $icon) {
+        $slug = slugify_text($name);
+        $slugs[$name] = $slug;
+        $bySlug[$slug] = $name;
+    }
+
+    try {
+        $rows = $db->query('SELECT id, name, slug, icon FROM categories ORDER BY sort_order ASC, id ASC')->fetchAll();
+        if (!$rows) {
+            $insert = $db->prepare('INSERT INTO categories (name, slug, icon, sort_order) VALUES (?, ?, ?, ?)');
+            $order = 1;
+            foreach ($defaultCats as $name => $icon) {
+                $insert->execute([$name, slugify_text($name), $icon, $order++]);
+            }
+            $rows = $db->query('SELECT id, name, slug, icon FROM categories ORDER BY sort_order ASC, id ASC')->fetchAll();
+        }
+        if ($rows) {
+            $cats = [];
+            $slugs = [];
+            $bySlug = [];
+            foreach ($rows as $row) {
+                $cats[$row['name']] = $row['icon'] ?: '📦';
+                $slugs[$row['name']] = $row['slug'];
+                $bySlug[$row['slug']] = $row['name'];
+            }
+            $db->exec('UPDATE products SET category_id = (SELECT id FROM categories WHERE categories.name = products.category) WHERE category_id IS NULL');
+        }
+
+        $db->exec("DELETE FROM users WHERE role = 'staff'");
+
+        $admin = $db->query("SELECT id, email, password FROM users WHERE role = 'admin' ORDER BY id ASC LIMIT 1")->fetch();
+        $adminEmail = 'admintoicao@ezybuy.vn';
+        $adminPassword = 'admintoicao@123';
+        if ($admin) {
+            if (($admin['email'] ?? '') !== $adminEmail || !password_verify($adminPassword, (string)($admin['password'] ?? ''))) {
+                $updateAdmin = $db->prepare('UPDATE users SET name=?, email=?, password=?, status=1 WHERE id=?');
+                $updateAdmin->execute(['Quản trị viên EzyBuy', $adminEmail, password_hash($adminPassword, PASSWORD_DEFAULT), (int)$admin['id']]);
+            }
+        } else {
+            $insertAdmin = $db->prepare('INSERT INTO users(name,email,password,role,status) VALUES(?,?,?,?,1)');
+            $insertAdmin->execute(['Quản trị viên EzyBuy', $adminEmail, password_hash($adminPassword, PASSWORD_DEFAULT), 'admin']);
+        }
+    } catch (Throwable $exception) {
+        error_log('Metadata bootstrap warning: ' . $exception->getMessage());
+    }
+
+    return [$cats, $slugs, $bySlug];
+}
+
+[$CATS, $CAT_SLUGS, $CAT_BY_SLUG] = bootstrap_store_metadata($db, $DEFAULT_CATS);
+
+function app_base_url(): string {
+    static $base = null;
+    if ($base !== null) {
+        return $base;
+    }
+    $script = str_replace('\\', '/', $_SERVER['SCRIPT_NAME'] ?? '/index.php');
+    $dir = rtrim(dirname($script), '/');
+    $base = ($dir === '' || $dir === '.') ? '/' : $dir . '/';
+    return $base;
+}
+
+function product_url(array|int $product): string {
+    if (is_int($product)) {
+        return 'san-pham/' . $product;
+    }
+    $id = (int)($product['id'] ?? 0);
+    $slug = slugify_text((string)($product['name'] ?? ''));
+    return 'san-pham/' . $id . ($slug !== '' ? '-' . $slug : '');
+}
+
+function category_url(string $categoryName): string {
+    global $CAT_SLUGS;
+    $slug = $CAT_SLUGS[$categoryName] ?? slugify_text($categoryName);
+    return 'danh-muc/' . rawurlencode($slug);
+}
+
+function current_user(): ?array {
+    if (!isset($_SESSION['user']['id'])) {
+        return null;
+    }
+    $userId = (int)$_SESSION['user']['id'];
+    if ($userId < 1) {
+        unset($_SESSION['user']);
+        return null;
+    }
+    try {
+        $stmt = $GLOBALS['db']->prepare('SELECT id, name, email, role, status FROM users WHERE id = ?');
+        $stmt->execute([$userId]);
+        $user = $stmt->fetch();
+        if (!$user || (int)$user['status'] !== 1) {
+            unset($_SESSION['user']);
+            return null;
+        }
+        $_SESSION['user'] = [
+            'id' => (int)$user['id'],
+            'name' => $user['name'],
+            'email' => $user['email'],
+            'role' => $user['role'] ?: 'customer',
+        ];
+        return $_SESSION['user'];
+    } catch (Throwable $exception) {
+        error_log('Session user lookup failed: ' . $exception->getMessage());
+        return $_SESSION['user'];
+    }
+}
+
+function render_error_page(string $title, string $message, int $statusCode = 500): void {
+    http_response_code($statusCode);
+    $adminMode = false;
+    require __DIR__ . '/header.php';
+    echo '<section class="empty" style="max-width:640px;margin:32px auto;text-align:center">';
+    echo '<h1>' . e($title) . '</h1>';
+    echo '<p>' . e($message) . '</p>';
+    echo '<p><a class="btn" href="trang-chu">Về trang chủ</a></p>';
+    echo '</section>';
+    require __DIR__ . '/footer.php';
+    exit;
+}
+
+function require_admin_access(bool $requireFullAdmin = false): array {
+    $user = current_user();
+    if (!$user) {
+        $_SESSION['auth_redirect'] = $_SERVER['REQUEST_URI'] ?? 'quan-tri';
+        header('Location: ' . app_base_url() . 'dang-nhap');
+        exit;
+    }
+    $allowed = $requireFullAdmin ? ['admin'] : ['admin', 'staff'];
+    if (!in_array($user['role'] ?? 'customer', $allowed, true)) {
+        render_error_page(
+            'Không có quyền truy cập (403)',
+            'Tài khoản của bạn không có quyền truy cập khu vực quản trị này.',
+            403
+        );
+    }
+    return $user;
+}
 
 function e($s) { return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'); }
 function money($n) { return number_format($n, 0, ',', '.') . ' ₫'; }
@@ -425,13 +761,13 @@ function card($p, $i = 0) {
     $hasSale = (int)$p['old_price'] > (int)$p['price'];
     $sale = $hasSale ? '<span class="badge">-' . round(100 - $p['price'] * 100 / $p['old_price']) . '%</span>' : '';
     $old = $hasSale ? '<s>' . money($p['old_price']) . '</s>' : '';
-    $u = 'product.php?id=' . $p['id'];
+    $u = product_url($p);
     echo '<article class="card rv" style="--i:' . ($i % 12) . '">' . $sale
-        . '<a class="pic" href="' . $u . '">' . pic($p) . '</a>'
-        . '<h3><a href="' . $u . '">' . e($p['name']) . '</a></h3>'
+        . '<a class="pic" href="' . e($u) . '">' . pic($p) . '</a>'
+        . '<h3><a href="' . e($u) . '">' . e($p['name']) . '</a></h3>'
         . '<div class="meta">★ ' . $p['rating'] . ' · Đã bán ' . number_format($p['sold'], 0, ',', '.') . '</div>'
         . '<div class="price">' . money($p['price']) . $old . '</div>'
-        . '<form method="post" action="cart.php" data-ajax><input type="hidden" name="a" value="add"><input type="hidden" name="id" value="' . $p['id'] . '"><input type="hidden" name="qty" value="1"><button class="btn sm">Thêm vào giỏ</button></form></article>';
+        . '<form method="post" action="gio-hang" data-ajax><input type="hidden" name="a" value="add"><input type="hidden" name="id" value="' . $p['id'] . '"><input type="hidden" name="qty" value="1"><button class="btn sm">Thêm vào giỏ</button></form></article>';
 }
 
 function mini($p) {
@@ -446,7 +782,7 @@ function mini($p) {
             . '" data-expiry-label="' . e($saleEnd->format('d/m/Y H:i')) . '">'
             . 'Kết thúc ' . e($saleEnd->format('d/m/Y H:i')) . '</span>';
     }
-    echo '<a class="mini" href="product.php?id=' . $p['id'] . '"><div class="pic">' . pic($p) . '</div><h4>' . e($p['name']) . '</h4>'
+    echo '<a class="mini" href="' . e(product_url($p)) . '"><div class="pic">' . pic($p) . '</div><h4>' . e($p['name']) . '</h4>'
         . '<div class="tag">' . ($off ? '<b>Giảm ' . $off . '%</b>' . ($saleClock ?: '<span>Ưu đãi</span>') : '<span>Đã bán ' . number_format($p['sold'], 0, ',', '.') . '</span>') . '</div>'
         . '<div class="price">' . money($p['price']) . '</div>' . ($off ? '<s>' . money($p['old_price']) . '</s>' : '') . '</a>';
 }

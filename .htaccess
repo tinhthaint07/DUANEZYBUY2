@@ -8,3 +8,29 @@ RewriteEngine On
 RewriteRule ^database(?:/|$) - [F,L]
 RewriteRule ^DUANEZYBUY2(?:/|$) - [F,L]
 RewriteRule (^|/)\. - [F,L]
+
+# URL thân thiện (Friendly URLs)
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+
+RewriteRule ^trang-chu/?$ index.php [L,QSA]
+RewriteRule ^tat-ca-san-pham/?$ index.php?all=1 [L,QSA]
+RewriteRule ^san-pham/?$ index.php?all=1 [L,QSA]
+RewriteRule ^san-pham/([0-9]+)(?:-[^/]+)?/?$ product.php?id=$1 [L,QSA]
+RewriteRule ^danh-muc/([^/]+)/?$ index.php?cat_slug=$1 [L,QSA]
+RewriteRule ^tim-kiem/?$ index.php [L,QSA]
+RewriteRule ^gio-hang/?$ cart.php [L,QSA]
+RewriteRule ^thanh-toan/?$ checkout.php [L,QSA]
+RewriteRule ^dang-nhap/?$ auth.php [L,QSA]
+RewriteRule ^dang-ky/?$ auth.php?m=register [L,QSA]
+RewriteRule ^dang-xuat/?$ auth.php?m=logout [L,QSA]
+RewriteRule ^tai-khoan/?$ account.php [L,QSA]
+RewriteRule ^dang-ky-ban-hang/?$ seller_application.php [L,QSA]
+RewriteRule ^quan-tri/?$ admin.php [L,QSA]
+RewriteRule ^nhan-vien/?$ staff.php [L,QSA]
+RewriteRule ^kenh-nguoi-ban/?$ seller.php [L,QSA]
+RewriteRule ^quan-tri/sua/([0-9]+)/?$ admin.php?action=edit&id=$1 [L,QSA]
+RewriteRule ^quan-tri/sua-danh-muc/([0-9]+)/?$ admin.php?action=edit_cat&id=$1 [L,QSA]
+RewriteRule ^quan-tri/anh/?$ images.php [L,QSA]
+RewriteRule ^api/search-suggestions/?$ search_suggestions.php [L,QSA]
+RewriteRule ^api/chat-support/?$ chat_support.php [L,QSA]

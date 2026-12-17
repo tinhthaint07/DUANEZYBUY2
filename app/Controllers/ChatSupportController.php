@@ -44,7 +44,7 @@ final class ChatSupportController
 
         if (preg_match('/^(xin )?chao|^(hi|hello|hey|alo|help)\b|tro giup|ho tro|toi can ho tro/u', $text)) {
             $reply = 'Chào bạn! Mình là trợ lý EzyBuy. Bạn có thể hỏi mình về tìm sản phẩm, giá, danh mục, giỏ hàng, đặt hàng, thanh toán, giao hàng, đổi trả hoặc trạng thái đơn hàng.';
-            $links[] = $this->pageLink('Xem tất cả sản phẩm', 'index.php?all=1');
+            $links[] = $this->pageLink('Xem tất cả sản phẩm', 'tat-ca-san-pham');
         } elseif (preg_match('/cam on|thanks|thank you|good job|hay qua/u', $text)) {
             $reply = 'Rất vui được hỗ trợ bạn! Nếu cần tìm hoặc đặt sản phẩm khác, cứ nhắn cho mình nhé.';
         } elseif (preg_match('/ten ban|ban la ai|day la ai|bot|tro ly/u', $text)) {
@@ -53,10 +53,10 @@ final class ChatSupportController
             $reply = 'Cảm ơn bạn đã ghé EzyBuy. Chúc bạn mua sắm vui vẻ!';
         } elseif (preg_match('/thoi gian giao|bao lau|may ngay|ship|van chuyen|giao hang|phi ship|phi giao/u', $text)) {
             $reply = 'Đơn hàng thường được giao trong 2–5 ngày làm việc, tùy khu vực và thời điểm đặt hàng. Phí giao hàng được thông báo khi xác nhận đơn. Nếu địa chỉ xa hoặc có biến động thời tiết, thời gian có thể dài hơn.';
-            $links[] = $this->pageLink('Xem giỏ hàng', 'cart.php');
+            $links[] = $this->pageLink('Xem giỏ hàng', 'gio-hang');
         } elseif (preg_match('/thanh toan|tra tien|cod|ngan hang|chuyen khoan|vi dien tu|momo|zalopay|vnpay|the tin dung/u', $text)) {
             $reply = 'EzyBuy hỗ trợ COD (thanh toán khi nhận hàng), chuyển khoản ngân hàng và ví điện tử. Khi đặt hàng, bạn chọn phương thức phù hợp; đơn qua ví/ngân hàng sẽ ở trạng thái chờ xác nhận thanh toán.';
-            $links[] = $this->pageLink('Đi tới giỏ hàng', 'cart.php');
+            $links[] = $this->pageLink('Đi tới giỏ hàng', 'gio-hang');
         } elseif (preg_match('/doi tra|doi san pham|tra hang|hoan tien|hoan hang|bao hanh|nhan hang khong dung/u', $text)) {
             $reply = 'Với sản phẩm còn nguyên tem, chưa qua sử dụng và lỗi từ nhà sản xuất, bạn có thể yêu cầu đổi/trả trong 7 ngày kể từ khi nhận hàng. Vui lòng giữ hóa đơn và liên hệ ngay để được hỗ trợ.';
         } elseif (preg_match('/giam gia|khuyen mai|uu dai|deal|sale|re duoc|gia re/u', $text)) {
@@ -70,14 +70,14 @@ final class ChatSupportController
             $reply = 'Các sản phẩm vừa được cập nhật mới nhất:';
         } elseif (preg_match('/dat hang|mua hang|how to buy|huong dan mua|cach mua|thanh toan don/u', $text)) {
             $reply = 'Quy trình mua hàng: chọn sản phẩm → nhấn Thêm vào giỏ → mở Giỏ hàng và kiểm tra số lượng → Tiến hành đặt hàng → nhập người nhận, địa chỉ, số điện thoại và chọn COD/ngân hàng/ví điện tử.';
-            $links[] = $this->pageLink('Mở giỏ hàng', 'cart.php');
-            $links[] = $this->pageLink('Bắt đầu mua sắm', 'index.php?all=1');
+            $links[] = $this->pageLink('Mở giỏ hàng', 'gio-hang');
+            $links[] = $this->pageLink('Bắt đầu mua sắm', 'tat-ca-san-pham');
         } elseif (preg_match('/gio hang|them vao gio|bo gio|xoa san pham|so luong/u', $text)) {
             $count = cart_count();
             $reply = $count > 0
                 ? "Giỏ hàng hiện có $count sản phẩm (đơn vị số lượng). Bạn có thể thay đổi số lượng hoặc xóa mặt hàng tại trang giỏ hàng."
                 : 'Giỏ hàng của bạn đang trống. Hãy chọn sản phẩm, sau đó nhấn “Thêm vào giỏ”.';
-            $links[] = $this->pageLink('Mở giỏ hàng', 'cart.php');
+            $links[] = $this->pageLink('Mở giỏ hàng', 'gio-hang');
         } elseif (preg_match('/dang nhap|dang ky|tai khoan|mat khau|quen mat khau|cap nhat thong tin/u', $text)) {
             if (isset($_SESSION['user'])) {
                 $reply = 'Bạn đang đăng nhập tài khoản ' . $_SESSION['user']['name'] . '. Có thể vào trang tài khoản để đăng xuất.';
@@ -86,12 +86,12 @@ final class ChatSupportController
             }
             $links[] = $this->pageLink(
                 isset($_SESSION['user']) ? 'Trang tài khoản' : 'Đăng nhập / Đăng ký',
-                'auth.php'
+                isset($_SESSION['user']) ? 'tai-khoan' : 'dang-nhap'
             );
         } elseif (preg_match('/tra cuu don|ma don|don hang|tinh trang don|trang thai don|kiem tra don/u', $text)) {
             if (!isset($_SESSION['user'])) {
                 $reply = 'Bạn vui lòng đăng nhập để xem đơn hàng gắn với tài khoản. Hiện chưa có trang tra cứu công khai bằng mã đơn.';
-                $links[] = $this->pageLink('Đăng nhập', 'auth.php');
+                $links[] = $this->pageLink('Đăng nhập', 'dang-nhap');
             } else {
                 $userId = (int)$_SESSION['user']['id'];
                 if (preg_match('/#?(\d{1,10})/u', $text, $idMatch)) {
@@ -201,8 +201,8 @@ final class ChatSupportController
 
         if ($reply === '') {
             $reply = 'Mình chưa có thông tin chính xác cho câu hỏi này. Bạn có thể mô tả rõ tên sản phẩm, danh mục, mức giá hoặc ý định mua hàng để mình tìm đúng hơn.';
-            $links[] = $this->pageLink('Tìm sản phẩm', 'index.php?all=1');
-            $links[] = $this->pageLink('Xem giỏ hàng', 'cart.php');
+            $links[] = $this->pageLink('Tìm sản phẩm', 'tat-ca-san-pham');
+            $links[] = $this->pageLink('Xem giỏ hàng', 'gio-hang');
             $suggestions = ['Tìm tai nghe', 'Sản phẩm bán chạy', 'Cách thanh toán'];
         }
 
@@ -226,7 +226,7 @@ final class ChatSupportController
         foreach ($products as $product) {
             $links[] = $this->pageLink(
                 $product['name'] . ' — ' . number_format((int)$product['price'], 0, ',', '.') . ' ₫',
-                'product.php?id=' . (int)$product['id']
+                product_url($product)
             );
         }
 

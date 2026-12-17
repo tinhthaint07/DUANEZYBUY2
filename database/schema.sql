@@ -9,13 +9,31 @@ CREATE TABLE IF NOT EXISTS users (
     name VARCHAR(120) NOT NULL,
     email VARCHAR(254) NOT NULL,
     password VARCHAR(255) NOT NULL,
+    role VARCHAR(20) NOT NULL DEFAULT 'customer',
+    status TINYINT(1) NOT NULL DEFAULT 1,
+    created DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
-    UNIQUE KEY uq_users_email (email)
+    UNIQUE KEY uq_users_email (email),
+    KEY idx_users_role (role)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS categories (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    name VARCHAR(120) NOT NULL,
+    slug VARCHAR(140) NOT NULL,
+    icon VARCHAR(32) NOT NULL DEFAULT '📦',
+    sort_order INT NOT NULL DEFAULT 0,
+    created DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_categories_name (name),
+    UNIQUE KEY uq_categories_slug (slug),
+    KEY idx_categories_sort (sort_order, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS products (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     name VARCHAR(255) NOT NULL,
+    category_id BIGINT UNSIGNED NULL,
     category VARCHAR(120) NOT NULL,
     price BIGINT NOT NULL,
     old_price BIGINT NOT NULL DEFAULT 0,
@@ -26,9 +44,11 @@ CREATE TABLE IF NOT EXISTS products (
     sold INT UNSIGNED NOT NULL DEFAULT 0,
     image VARCHAR(255) NULL,
     PRIMARY KEY (id),
+    KEY idx_products_category_id (category_id),
     KEY idx_products_category (category),
     KEY idx_products_price (price),
-    KEY idx_products_sold (sold)
+    KEY idx_products_sold (sold),
+    CONSTRAINT fk_products_category FOREIGN KEY (category_id) REFERENCES categories(id) ON UPDATE CASCADE ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS orders (
@@ -53,7 +73,8 @@ CREATE TABLE IF NOT EXISTS orders (
     invoice_address VARCHAR(300) NULL,
     PRIMARY KEY (id),
     KEY idx_orders_user (user_id, id),
-    KEY idx_orders_status (status)
+    KEY idx_orders_status (status),
+    CONSTRAINT fk_orders_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS order_items (
@@ -62,7 +83,8 @@ CREATE TABLE IF NOT EXISTS order_items (
     qty INT UNSIGNED NOT NULL,
     price BIGINT NOT NULL,
     KEY idx_order_items_order (order_id),
-    KEY idx_order_items_product (product_id)
+    KEY idx_order_items_product (product_id),
+    CONSTRAINT fk_order_items_order FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS coupons (
@@ -93,5 +115,6 @@ CREATE TABLE IF NOT EXISTS user_addresses (
     is_default TINYINT(1) NOT NULL DEFAULT 0,
     created DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
-    KEY idx_user_addresses_user (user_id, is_default, id)
+    KEY idx_user_addresses_user (user_id, is_default, id),
+    CONSTRAINT fk_user_addresses_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

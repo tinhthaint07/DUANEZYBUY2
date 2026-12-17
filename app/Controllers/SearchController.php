@@ -20,12 +20,18 @@ final class SearchController
             return;
         }
 
-        $result = ['items' => [], 'fallback' => false];
-        if ($queryLength >= 2) {
-            $model = new ProductModel($GLOBALS['db']);
-            $result = $model->searchSuggestions($query, $category);
-        }
+        try {
+            $result = ['items' => [], 'fallback' => false];
+            if ($queryLength >= 2) {
+                $model = new ProductModel($GLOBALS['db']);
+                $result = $model->searchSuggestions($query, $category);
+            }
 
-        echo json_encode($result, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            echo json_encode($result, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        } catch (Throwable $exception) {
+            error_log('SearchController error: ' . $exception->getMessage());
+            http_response_code(500);
+            echo json_encode(['items' => [], 'fallback' => false], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        }
     }
 }

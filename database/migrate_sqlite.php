@@ -17,11 +17,17 @@ $source = new PDO('sqlite:' . $sqlitePath, null, null, [
     PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
 ]);
 $target = Database::connect();
-$tables = ['users', 'products', 'orders', 'order_items', 'coupons', 'user_addresses'];
+$tables = ['users', 'categories', 'products', 'orders', 'order_items', 'coupons', 'user_addresses'];
 $target->beginTransaction();
 
 try {
     foreach ($tables as $table) {
+        $hasSourceTable = (bool)$source->query(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=" . $source->quote($table)
+        )->fetchColumn();
+        if (!$hasSourceTable) {
+            continue;
+        }
         $sourceColumns = $source->query('PRAGMA table_info(`' . $table . '`)')->fetchAll(PDO::FETCH_COLUMN, 1);
         $targetColumns = $target->query('SHOW COLUMNS FROM `' . $table . '`')->fetchAll(PDO::FETCH_COLUMN);
         $columns = array_values(array_intersect($sourceColumns, $targetColumns));
@@ -34,7 +40,7 @@ try {
         }, $columns));
         $placeholders = implode(', ', array_fill(0, count($columns), '?'));
         $insert = $target->prepare(
-            'INSERT INTO `' . $table . '` (' . $quotedColumns . ') VALUES (' . $placeholders . ')'
+            'INSERT IGNORE INTO `' . $table . '` (' . $quotedColumns . ') VALUES (' . $placeholders . ')'
         );
         $rows = $source->query('SELECT * FROM `' . $table . '`');
         $count = 0;

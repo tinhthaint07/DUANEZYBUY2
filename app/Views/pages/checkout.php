@@ -11,19 +11,19 @@
     <?php if ((int)$doneOrder['discount'] > 0): ?><br>Đã giảm: <?= money((int)$doneOrder['discount']) ?><?php endif; ?><br>
     Tổng thanh toán: <?= money((int)$doneOrder['total']) ?>
   </div>
-  <p><a class="btn" href="account.php">Theo dõi đơn hàng</a> <a class="link" href="cart.php">Giỏ hàng còn lại</a> <a class="link" href="index.php?all=1">Tiếp tục mua sắm</a></p>
+  <p><a class="btn" href="tai-khoan">Theo dõi đơn hàng</a> <a class="link" href="gio-hang">Giỏ hàng còn lại</a> <a class="link" href="tat-ca-san-pham">Tiếp tục mua sắm</a></p>
 <?php elseif (!$items): ?>
   <p class="empty">
     <?php if ($fullCart): ?>
-      Bạn chưa chọn sản phẩm nào để đặt hàng. <a href="cart.php">Quay lại giỏ hàng</a>
+      Bạn chưa chọn sản phẩm nào để đặt hàng. <a href="gio-hang">Quay lại giỏ hàng</a>
     <?php else: ?>
-      Giỏ hàng đang trống. <a href="index.php">Chọn sản phẩm</a>
+      Giỏ hàng đang trống. <a href="trang-chu">Chọn sản phẩm</a>
     <?php endif; ?>
   </p>
 <?php else: ?>
   <?php if ($error): ?><p class="err"><?= e($error) ?></p><?php endif; ?>
   <div class="checkout-layout">
-    <form id="checkout-form" method="post" class="checkout checkout-form">
+    <form id="checkout-form" method="post" action="thanh-toan" class="checkout checkout-form">
       <section class="checkout-addresses" aria-labelledby="shipping-address-title">
         <div class="checkout-addresses__heading">
           <div>

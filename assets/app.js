@@ -2,6 +2,44 @@
   const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
 
+  const headerAccounts = $$('.header-account');
+  headerAccounts.forEach(account => {
+    account.addEventListener('toggle', () => {
+      if (!account.open) return;
+      headerAccounts.forEach(other => {
+        if (other !== account) other.open = false;
+      });
+    });
+  });
+  document.addEventListener('click', event => {
+    headerAccounts.forEach(account => {
+      if (account.open && !account.contains(event.target)) account.open = false;
+    });
+  });
+
+  const adminPanels = $$('.admin-page [data-admin-panel]');
+  const adminTabs = $$('.admin-page [data-admin-tab]');
+  if (adminPanels.length) {
+    const showAdminPanel = () => {
+      let tab = (location.hash || '#overview').replace(/^#/, '');
+      if (!adminPanels.some(panel => panel.dataset.adminPanel === tab)) tab = 'overview';
+      adminPanels.forEach(panel => { panel.hidden = panel.dataset.adminPanel !== tab; });
+      adminTabs.forEach(link => link.classList.toggle('active', link.dataset.adminTab === tab));
+    };
+    showAdminPanel();
+    addEventListener('hashchange', showAdminPanel);
+  }
+
+  $$('.permission-search').forEach(search => {
+    search.addEventListener('input', () => {
+      const picker = search.closest('.permission-picker');
+      const keyword = search.value.trim().toLowerCase();
+      $$('.permission-option', picker).forEach(option => {
+        option.hidden = keyword !== '' && !String(option.dataset.permissionName || '').includes(keyword);
+      });
+    });
+  });
+
   const couponType = $('#coupon-type');
   const couponValue = $('#coupon-value');
   const couponValueLabel = $('#coupon-value-label');
@@ -34,6 +72,63 @@
   const searchForm = $('#search-form'), searchInput = $('#search-input'), suggestions = $('#search-suggestions');
   if (searchForm && searchInput && suggestions) {
     let timer, controller, activeIndex = -1;
+    const categorySelect = $('select[name="cat"]', searchForm);
+    const categoryPicker = $('.category-picker', searchForm);
+    if (categorySelect && categoryPicker) {
+      const categoryToggle = $('.category-toggle', categoryPicker);
+      const categoryMenu = $('.category-menu', categoryPicker);
+      const categoryLabel = $('.category-toggle__label', categoryPicker);
+      const categoryOptions = $$('.category-option', categoryPicker);
+      const closeCategoryMenu = (restoreFocus = false) => {
+        categoryMenu.hidden = true;
+        categoryToggle.setAttribute('aria-expanded', 'false');
+        if (restoreFocus) categoryToggle.focus();
+      };
+      const openCategoryMenu = (focusSelected = false) => {
+        categoryMenu.hidden = false;
+        categoryToggle.setAttribute('aria-expanded', 'true');
+        if (focusSelected) {
+          const selected = categoryOptions.find(option => option.getAttribute('aria-selected') === 'true');
+          (selected || categoryOptions[0])?.focus();
+        }
+      };
+      categoryToggle.addEventListener('click', () => {
+        if (categoryMenu.hidden) openCategoryMenu();
+        else closeCategoryMenu();
+      });
+      categoryToggle.addEventListener('keydown', event => {
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+          event.preventDefault();
+          openCategoryMenu(true);
+        }
+      });
+      categoryOptions.forEach(option => {
+        option.addEventListener('click', () => {
+          categorySelect.value = option.dataset.category;
+          categoryLabel.textContent = option.textContent.trim();
+          categoryOptions.forEach(item => item.setAttribute('aria-selected', String(item === option)));
+          closeCategoryMenu(true);
+          categorySelect.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+        option.addEventListener('keydown', event => {
+          const index = categoryOptions.indexOf(option);
+          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            const offset = event.key === 'ArrowDown' ? 1 : -1;
+            categoryOptions[(index + offset + categoryOptions.length) % categoryOptions.length].focus();
+          } else if (event.key === 'Home' || event.key === 'End') {
+            event.preventDefault();
+            categoryOptions[event.key === 'Home' ? 0 : categoryOptions.length - 1].focus();
+          } else if (event.key === 'Escape') {
+            event.preventDefault();
+            closeCategoryMenu(true);
+          }
+        });
+      });
+      document.addEventListener('click', event => {
+        if (!categoryPicker.contains(event.target)) closeCategoryMenu();
+      });
+    }
     const closeSuggestions = () => {
       suggestions.hidden = true;
       searchInput.setAttribute('aria-expanded', 'false');
@@ -70,7 +165,7 @@
           const link = document.createElement('a');
           link.className = 'suggestion';
           link.id = `suggestion-${item.id}`;
-          link.href = `product.php?id=${encodeURIComponent(item.id)}`;
+          link.href = `san-pham/${encodeURIComponent(item.id)}`;
           link.setAttribute('role', 'option');
           link.setAttribute('aria-selected', 'false');
 
@@ -103,9 +198,9 @@
       }
       timer = setTimeout(async () => {
         controller = new AbortController();
-        const params = new URLSearchParams({ q: query, cat: $('select[name="cat"]', searchForm).value });
+        const params = new URLSearchParams({ q: query, cat: categorySelect.value });
         try {
-          const response = await fetch(`search_suggestions.php?${params}`, { signal: controller.signal });
+          const response = await fetch(`api/search-suggestions?${params}`, { signal: controller.signal });
           if (!response.ok) throw new Error(`Search suggestions failed: ${response.status}`);
           const data = await response.json();
           renderSuggestions(Array.isArray(data.items) ? data.items : [], data.fallback === true);
@@ -116,7 +211,7 @@
     };
 
     searchInput.addEventListener('input', loadSuggestions);
-    $('select[name="cat"]', searchForm).addEventListener('change', () => searchForm.requestSubmit());
+    categorySelect.addEventListener('change', () => searchForm.requestSubmit());
     searchInput.addEventListener('focus', () => {
       if (suggestions.childElementCount && [...searchInput.value.trim()].length >= 2) {
         suggestions.hidden = false;
@@ -204,10 +299,10 @@
     e.preventDefault();
     const btn = f.querySelector('button'); btn.disabled = true;
     try {
-      const r = await fetch('cart.php', { method: 'POST', body: new FormData(f), headers: { 'X-Requested-With': 'fetch' } });
+      const r = await fetch('gio-hang', { method: 'POST', body: new FormData(f), headers: { 'X-Requested-With': 'fetch' } });
       const data = await r.json();
       if (!r.ok) { toast(data.error || 'Không thể cập nhật giỏ hàng.'); return; }
-      const c = $('.cart span'); c.textContent = data.count;
+      const c = $('.cart__count'); c.textContent = data.count;
       c.classList.remove('bump'); void c.offsetWidth; c.classList.add('bump');
       toast('Đã thêm vào giỏ hàng ✓'); fly(f);
     } catch (_) { f.submit(); }
@@ -243,7 +338,7 @@
     const saveSelection = (fields, restore) => {
       selectionQueue = selectionQueue.then(async () => {
         const body = new URLSearchParams(fields);
-        const response = await fetch('cart.php', {
+        const response = await fetch('gio-hang', {
           method: 'POST',
           body,
           headers: { 'X-Requested-With': 'fetch' }
@@ -276,6 +371,32 @@
         a: 'select_all',
         selected: selected ? '1' : '0'
       }, () => checkboxes.forEach((input, index) => { input.checked = previous[index]; }));
+    });
+
+    const shopAll = $('[data-cart-shop-all]', cartSelection);
+    if (shopAll) {
+      shopAll.addEventListener('change', () => {
+        checkboxes.forEach(input => { input.checked = shopAll.checked; });
+        updateSelectionSummary();
+      });
+    }
+
+    $$('[data-cart-qty-minus],[data-cart-qty-plus]', cartSelection).forEach(button => {
+      button.addEventListener('click', () => {
+        const form = button.closest('form');
+        const input = $('input[name="qty"]', form);
+        const delta = button.hasAttribute('data-cart-qty-plus') ? 1 : -1;
+        input.value = String(Math.max(0, Math.min(99, (Number(input.value) || 0) + delta)));
+        form.submit();
+      });
+    });
+
+    const voucherButton = $('[data-cart-voucher]', cartSelection);
+    voucherButton?.addEventListener('click', () => {
+      const voucherInput = $('#cart-voucher', cartSelection);
+      const message = $('[data-cart-voucher-message]', cartSelection);
+      message.textContent = voucherInput.value.trim() ? 'Mã voucher sẽ được kiểm tra khi thanh toán.' : 'Vui lòng nhập mã voucher.';
+      message.className = voucherInput.value.trim() ? 'coupon-message coupon-message--success' : 'coupon-message coupon-message--error';
     });
 
     updateSelectionSummary();
@@ -722,7 +843,7 @@
       chatMessages.append(typing);
       chatMessages.scrollTop = chatMessages.scrollHeight;
       try {
-        const response = await fetch('chat_support.php', {
+        const response = await fetch('api/chat-support', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
           body: JSON.stringify({ message: text })
@@ -757,6 +878,65 @@
     });
     $$('.support-chat__quick button', chat).forEach(button => {
       button.onclick = () => sendChat(button.dataset.chat || '');
+    });
+  }
+
+  const authForm = $('#auth-form');
+  if (authForm) {
+    const mode = authForm.dataset.authMode || 'login';
+    const nameEl = authForm.elements['name'];
+    const emailEl = authForm.elements['email'];
+    const passEl = authForm.elements['password'];
+    const confirmEl = authForm.elements['confirm_password'];
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    const setFieldError = (key, input, message) => {
+      const errEl = $(`[data-auth-error="${key}"]`, authForm);
+      if (input) input.setAttribute('aria-invalid', message ? 'true' : 'false');
+      if (errEl) {
+        errEl.textContent = message;
+        errEl.hidden = !message;
+      }
+      return message === '';
+    };
+    const validateAuthField = key => {
+      if (key === 'name' && nameEl) {
+        const v = nameEl.value.trim().replace(/\s+/g, ' ');
+        return setFieldError('name', nameEl, v.length >= 2 && v.length <= 120 ? '' : 'Họ và tên phải có từ 2 đến 120 ký tự.');
+      }
+      if (key === 'email' && emailEl) {
+        const v = emailEl.value.trim();
+        return setFieldError('email', emailEl, emailRegex.test(v) ? '' : 'Vui lòng nhập địa chỉ email hợp lệ.');
+      }
+      if (key === 'password' && passEl) {
+        const minLen = mode === 'register' ? 6 : 1;
+        const msg = passEl.value.length >= minLen ? '' : (mode === 'register' ? 'Mật khẩu phải có ít nhất 6 ký tự.' : 'Vui lòng nhập mật khẩu.');
+        return setFieldError('password', passEl, msg);
+      }
+      if (key === 'confirm_password' && confirmEl && passEl) {
+        const msg = confirmEl.value !== '' && confirmEl.value === passEl.value ? '' : 'Mật khẩu xác nhận không khớp.';
+        return setFieldError('confirm_password', confirmEl, msg);
+      }
+      return true;
+    };
+    [['name', nameEl], ['email', emailEl], ['password', passEl], ['confirm_password', confirmEl]].forEach(([key, el]) => {
+      if (!el) return;
+      el.addEventListener('blur', () => validateAuthField(key));
+      el.addEventListener('input', () => {
+        if (el.getAttribute('aria-invalid') === 'true') validateAuthField(key);
+        if (key === 'password' && confirmEl && confirmEl.value !== '') validateAuthField('confirm_password');
+      });
+    });
+    authForm.addEventListener('submit', event => {
+      const checks = [validateAuthField('email'), validateAuthField('password')];
+      if (mode === 'register') {
+        checks.unshift(validateAuthField('name'));
+        checks.push(validateAuthField('confirm_password'));
+      }
+      if (checks.some(ok => !ok)) {
+        event.preventDefault();
+        const firstBad = $('[aria-invalid="true"]', authForm);
+        if (firstBad) firstBad.focus();
+      }
     });
   }
 

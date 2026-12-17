@@ -7,6 +7,7 @@ final class CartController
 {
     public function index(): void
     {
+        try {
         $cartModel = new CartModel($GLOBALS['db']);
         $cart = $cartModel->normalize(is_array($_SESSION['cart'] ?? null) ? $_SESSION['cart'] : []);
         $selected = $this->normalizeSelection($cart, $_SESSION['cart_selected'] ?? []);
@@ -37,17 +38,19 @@ final class CartController
                 }
             } elseif ($id === null) {
                 $error = 'Sản phẩm không hợp lệ.';
-            } elseif ($action === 'add') {
+            } elseif ($action === 'add' || $action === 'buy_now') {
                 if ($quantity === null || $quantity < 1) {
                     $error = 'Số lượng thêm phải từ 1 đến 99.';
                 } else {
                     $currentQuantity = $cart[$id] ?? 0;
                     if (!$cartModel->productExists($id)) {
                         $error = 'Sản phẩm không tồn tại hoặc đã bị xóa.';
-                    } elseif ($currentQuantity + $quantity > 99) {
-                        $error = 'Mỗi sản phẩm chỉ được mua tối đa 99 quyển.';
+                    } elseif ($action === 'add' && $currentQuantity + $quantity > 99) {
+                        $error = 'Mỗi sản phẩm chỉ được mua tối đa 99 sản phẩm.';
                     } else {
-                        $cart[$id] = $currentQuantity + $quantity;
+                        $cart[$id] = $action === 'buy_now'
+                            ? min(99, $quantity)
+                            : $currentQuantity + $quantity;
                     }
                 }
             } elseif ($action === 'set') {
@@ -95,10 +98,17 @@ final class CartController
                 ]);
                 exit;
             }
+            if ($error === '' && $action === 'buy_now') {
+                $selected[$id] = true;
+                $_SESSION['cart'] = $cart;
+                $_SESSION['cart_selected'] = $selected;
+                header('Location: ' . app_base_url() . 'thanh-toan');
+                exit;
+            }
             if ($error !== '') {
                 $_SESSION['cart_error'] = $error;
             }
-            header('Location: cart.php');
+            header('Location: ' . app_base_url() . 'gio-hang');
             exit;
         }
 
@@ -113,6 +123,16 @@ final class CartController
         $title = 'Giỏ hàng';
 
         require dirname(__DIR__) . '/Views/pages/cart.php';
+        } catch (Throwable $exception) {
+            error_log('CartController error: ' . $exception->getMessage());
+            if (($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') === 'fetch') {
+                http_response_code(500);
+                header('Content-Type: application/json');
+                echo json_encode(['error' => 'Không thể xử lý giỏ hàng lúc này.']);
+                exit;
+            }
+            render_error_page('Không thể tải giỏ hàng', 'Đã xảy ra lỗi khi cập nhật giỏ hàng. Vui lòng thử lại sau.');
+        }
     }
 
     private function inputInt($value, int $min, int $max): ?int

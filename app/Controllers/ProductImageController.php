@@ -7,10 +7,7 @@ final class ProductImageController
 {
     public function index(): void
     {
-        if (!in_array($_SERVER['REMOTE_ADDR'], ['127.0.0.1', '::1'])) {
-            http_response_code(403);
-            exit('Chỉ dùng trên máy local.');
-        }
+        require_admin_access(false);
 
         $model = new ProductImageModel($GLOBALS['db']);
         $categoryInput = $_GET['cat'] ?? '';
@@ -28,30 +25,35 @@ final class ProductImageController
                     stream_context_create(['http' => ['timeout' => 10, 'header' => "User-Agent: Mozilla/5.0\r\n"]])
                 );
             }
-            $info = $data ? @getimagesizefromstring($data) : false;
-            if ($info && strlen($data) < 8e6) {
-                @mkdir(dirname(__DIR__, 2) . '/assets/img', 0777, true);
-                $path = "assets/img/$id.jpg";
-                if (function_exists('imagecreatefromstring') && ($image = @imagecreatefromstring($data))) {
-                    if (imagesx($image) > 640) {
-                        $image = imagescale($image, 640);
-                    }
-                    $background = imagecreatetruecolor(imagesx($image), imagesy($image));
-                    imagefill($background, 0, 0, 0xFFFFFF);
-                    imagecopy($background, $image, 0, 0, 0, 0, imagesx($image), imagesy($image));
-                    imagejpeg($background, dirname(__DIR__, 2) . "/$path", 82);
-                } else {
-                    file_put_contents(dirname(__DIR__, 2) . "/$path", $data);
+            if ($data !== '' && $this->saveImageData($data, "assets/img/$id.jpg", $id)) {
+                $model->updateProductImage("assets/img/$id.jpg", $id);
+                $mainSaved = true;
+            } else {
+                $mainSaved = false;
+            }
+
+            $galleryPaths = [];
+            for ($slot = 1; $slot <= 4; $slot++) {
+                $field = "gallery_$slot";
+                if (empty($_FILES[$field]['tmp_name'])) continue;
+                $galleryData = file_get_contents($_FILES[$field]['tmp_name']);
+                $path = "assets/img/{$id}_{$slot}.jpg";
+                if ($galleryData !== false && $this->saveImageData($galleryData, $path, $id)) {
+                    $galleryPaths[$slot] = $path;
                 }
-                $model->updateProductImage($path, $id);
+            }
+            if ($galleryPaths) $model->saveGallery($id, $galleryPaths);
+
+            if ($mainSaved || $galleryPaths) {
                 @unlink(sys_get_temp_dir() . '/ezybuy_home_v4.html');
                 $msg = "Đã lưu ảnh cho sản phẩm #$id.";
-            } else {
-                $msg = 'Không đọc được ảnh. Hãy chọn file JPG, PNG hoặc WEBP dưới 8MB, hoặc dán link ảnh trực tiếp.';
+            } elseif ((isset($_FILES['file']['tmp_name']) && $_FILES['file']['tmp_name'] !== '') || ($galleryPaths === [] && !empty($_FILES))) {
+                $msg = 'Không đọc được ảnh. Hãy chọn file JPG, PNG hoặc WEBP dưới 8MB.';
             }
         }
 
         $title = 'Quản lý ảnh';
+        $adminMode = true;
         $missingOnly = ($_GET['missing'] ?? '') === '1';
         $allProducts = $model->productsInCategory($curCat);
         $missingProducts = array_values(array_filter($allProducts, static function ($product) {
@@ -63,8 +65,8 @@ final class ProductImageController
             'cat' => $curCat,
             'missing' => $missingOnly ? '1' : '',
         ]));
-        $allImagesUrl = 'images.php' . ($curCat !== '' ? '?cat=' . urlencode($curCat) : '');
-        $missingImagesUrl = 'images.php?' . http_build_query(array_filter([
+        $allImagesUrl = 'quan-tri/anh' . ($curCat !== '' ? '?cat=' . urlencode($curCat) : '');
+        $missingImagesUrl = 'quan-tri/anh?' . http_build_query(array_filter([
             'cat' => $curCat,
             'missing' => '1',
         ]));
@@ -73,5 +75,20 @@ final class ProductImageController
         require dirname(__DIR__, 2) . '/header.php';
         require dirname(__DIR__) . '/Views/pages/images.php';
         require dirname(__DIR__, 2) . '/footer.php';
+    }
+
+    private function saveImageData(string $data, string $relativePath, int $productId): bool
+    {
+        if (strlen($data) >= 8e6 || !@getimagesizefromstring($data)) return false;
+        @mkdir(dirname(__DIR__, 2) . '/assets/img', 0777, true);
+        $absolutePath = dirname(__DIR__, 2) . '/' . $relativePath;
+        if (function_exists('imagecreatefromstring') && ($image = @imagecreatefromstring($data))) {
+            if (imagesx($image) > 640) $image = imagescale($image, 640);
+            $background = imagecreatetruecolor(imagesx($image), imagesy($image));
+            imagefill($background, 0, 0, 0xFFFFFF);
+            imagecopy($background, $image, 0, 0, 0, 0, imagesx($image), imagesy($image));
+            return (bool)imagejpeg($background, $absolutePath, 82);
+        }
+        return (bool)file_put_contents($absolutePath, $data);
     }
 }

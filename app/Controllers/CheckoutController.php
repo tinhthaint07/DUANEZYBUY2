@@ -14,8 +14,10 @@ final class CheckoutController
 
     public function index(): void
     {
-        if (!isset($_SESSION['user'])) {
-            header('Location: auth.php');
+        $user = current_user();
+        if (!$user) {
+            $_SESSION['auth_redirect'] = $_SERVER['REQUEST_URI'] ?? (app_base_url() . 'thanh-toan');
+            header('Location: ' . app_base_url() . 'dang-nhap');
             exit;
         }
 
